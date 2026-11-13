@@ -24,6 +24,11 @@ const enabledEl = $("enabled")
 const enabledLabel = $("enabledLabel")
 const matchEl = $("match")
 const matchHint = $("matchHint")
+const attachPick = $("attachPick")
+const attachAdd = $("attachAdd")
+const attachList = $("attachList")
+const attachSeg = $("attachSeg")
+const attachHint = $("attachHint")
 const posEl = $("position")
 const segEl = $("seg")
 const posHint = $("posHint")
@@ -41,6 +46,8 @@ const HINTS = {
 let opts = {} // full options object, source of truth
 let selected = null // preset name loaded in the editor, null = unsaved new one
 let dirty = false
+let attachNames = [] // other presets carried by the one being edited, in order
+let attachPos = "after" // where they sit relative to this preset's own text
 
 const countLines = (s) => (s ? s.split(/\r\n|\r|\n/).length : 0)
 const presets = () => (Array.isArray(opts.presets) ? opts.presets : [])
@@ -74,6 +81,120 @@ function refreshMatchHint() {
 function markDirty() {
   dirty = true
   refreshMeta()
+}
+
+// Where the carried rules sit: before or after this preset's own text.
+function paintAttachSeg(value) {
+  attachPos = value === "before" ? "before" : "after"
+  for (const b of attachSeg.querySelectorAll("button")) b.classList.toggle("on", b.dataset.v === attachPos)
+}
+
+function refreshAttachHint() {
+  const me = nameEl.value.trim() || "这套"
+  if (!attachNames.length) {
+    attachHint.textContent = "不拼别的规则：这套只注入自己的正文。"
+    return
+  }
+  const seq = attachPos === "before" ? [...attachNames, me] : [me, ...attachNames]
+  attachHint.textContent = "注入顺序：" + seq.join(" → ")
+}
+
+function attachCtl(text, title, onClick) {
+  const b = document.createElement("button")
+  b.type = "button"
+  b.className = "attach-ctl"
+  b.textContent = text
+  b.title = title
+  b.addEventListener("click", onClick)
+  return b
+}
+
+function renderAttach() {
+  const self = nameEl.value.trim()
+  const usable = presets().filter(
+    (p) => p.enabled !== false && p.name !== self && !attachNames.includes(p.name),
+  )
+
+  attachPick.textContent = ""
+  if (!usable.length) {
+    const none = document.createElement("option")
+    none.value = ""
+    none.textContent = presets().length ? "没有可加的规则了" : "还没有其它规则"
+    attachPick.appendChild(none)
+    attachPick.disabled = true
+    attachAdd.disabled = true
+  } else {
+    attachPick.disabled = false
+    attachAdd.disabled = false
+    const ph = document.createElement("option")
+    ph.value = ""
+    ph.textContent = "选一条规则…"
+    attachPick.appendChild(ph)
+    for (const p of usable) {
+      const o = document.createElement("option")
+      o.value = p.name
+      o.textContent = p.name
+      attachPick.appendChild(o)
+    }
+  }
+
+  attachList.textContent = ""
+  for (let i = 0; i < attachNames.length; i++) {
+    const name = attachNames[i]
+    const p = presets().find((x) => x.name === name)
+    const li = document.createElement("li")
+    li.className = "attach-item" + (p && p.enabled !== false ? "" : " dead")
+
+    const num = document.createElement("span")
+    num.className = "attach-num"
+    num.textContent = String(i + 1)
+
+    const label = document.createElement("span")
+    label.className = "attach-name"
+    label.textContent = name
+    const note = !p ? "已删除，不会拼" : p.enabled === false ? "停用，不会拼" : ""
+    if (note) {
+      const warn = document.createElement("span")
+      warn.className = "attach-warn"
+      warn.textContent = note
+      label.appendChild(warn)
+    }
+
+    const up = attachCtl("↑", "往前挪", () => moveAttach(i, -1))
+    const down = attachCtl("↓", "往后挪", () => moveAttach(i, 1))
+    const del = attachCtl("✕", "从拼接里移掉", () => dropAttach(i))
+    if (i === 0) up.disabled = true
+    if (i === attachNames.length - 1) down.disabled = true
+
+    li.append(num, label, up, down, del)
+    attachList.appendChild(li)
+  }
+
+  paintAttachSeg(attachPos)
+  refreshAttachHint()
+}
+
+function addAttach() {
+  const name = attachPick.value
+  if (!name || attachNames.includes(name)) return
+  attachNames.push(name)
+  renderAttach()
+  markDirty()
+}
+
+function moveAttach(i, by) {
+  const j = i + by
+  if (j < 0 || j >= attachNames.length) return
+  const [x] = attachNames.splice(i, 1)
+  attachNames.splice(j, 0, x)
+  renderAttach()
+  markDirty()
+}
+
+function dropAttach(i) {
+  attachNames.splice(i, 1)
+  renderAttach()
+  markDirty()
 }
 
 function renderRail() {
@@ -116,10 +237,14 @@ function fillEditor(p) {
   ta.value = typeof p.text === "string" ? p.text : ""
   enabledEl.checked = p.enabled !== false
   matchEl.value = Array.isArray(p.match) ? p.match.join(", ") : ""
+  const a = p.attach && typeof p.attach === "object" ? p.attach : null
+  attachNames = a && Array.isArray(a.names) ? a.names.filter((n) => typeof n === "string" && n) : []
+  attachPos = a && a.position === "before" ? "before" : "after"
   agents.value = Array.isArray(opts.agents) ? opts.agents.join(", ") : ""
   paintSeg(opts.position)
   refreshSwitch()
   refreshMatchHint()
+  renderAttach()
   dirty = false
   refreshMeta()
   renderRail()
@@ -131,10 +256,13 @@ function clearEditor() {
   ta.value = ""
   enabledEl.checked = true
   matchEl.value = ""
+  attachNames = []
+  attachPos = "after"
   agents.value = Array.isArray(opts.agents) ? opts.agents.join(", ") : ""
   paintSeg(opts.position)
   refreshSwitch()
   refreshMatchHint()
+  renderAttach()
   dirty = false
   refreshMeta()
   renderRail()
@@ -182,6 +310,7 @@ async function save({ silent = false, announce } = {}) {
   const entry = { name, text: ta.value, enabled: enabledEl.checked }
   const match = splitList(matchEl.value)
   if (match.length) entry.match = match
+  if (attachNames.length) entry.attach = { names: attachNames.slice(), position: attachPos }
 
   if (idx >= 0) list[idx] = entry
   else list.push(entry)
@@ -290,7 +419,17 @@ async function remove() {
     return
   }
   const name = selected
-  const list = presets().filter((p) => p.name !== name)
+  const list = presets()
+    .filter((p) => p.name !== name)
+    .map((p) => {
+      // Drop references to the preset being deleted, so no stale name lingers.
+      if (!p.attach || !Array.isArray(p.attach.names)) return p
+      const names = p.attach.names.filter((n) => n !== name)
+      if (names.length === p.attach.names.length) return p
+      if (names.length) return { ...p, attach: { ...p.attach, names } }
+      const { attach, ...rest } = p
+      return rest
+    })
   const pending = { ...opts, presets: list }
   try {
     const returned = await magpie.options.set(pending)
@@ -315,13 +454,25 @@ async function main() {
   }
 
   ta.addEventListener("input", markDirty)
-  nameEl.addEventListener("input", markDirty)
+  nameEl.addEventListener("input", () => {
+    markDirty()
+    refreshAttachHint()
+  })
   matchEl.addEventListener("input", () => {
     refreshMatchHint()
     markDirty()
   })
   agents.addEventListener("input", markDirty)
   enabledEl.addEventListener("change", toggleEnabled)
+
+  attachAdd.addEventListener("click", addAttach)
+  attachSeg.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-v]")
+    if (!b) return
+    paintAttachSeg(b.dataset.v)
+    refreshAttachHint()
+    markDirty()
+  })
 
   segEl.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-v]")

@@ -42,6 +42,20 @@
     </label>
 
     <div class="opt">
+      <span class="opt-label">拼接其它规则 <span class="opt-note">按顺序拼；停用的不拼</span></span>
+      <div class="attach-row">
+        <select id="attachPick"></select>
+        <button type="button" class="mini" id="attachAdd">加上</button>
+      </div>
+      <ol class="attach-list" id="attachList"></ol>
+      <div class="seg" id="attachSeg">
+        <button type="button" data-v="before">拼在我前面</button>
+        <button type="button" data-v="after">拼在我后面</button>
+      </div>
+      <p class="opt-hint" id="attachHint">不拼别的规则：这套只注入自己的正文。</p>
+    </div>
+
+    <div class="opt">
       <span class="opt-label">注入位置 <span class="opt-note">全部提示词共用</span></span>
       <div class="seg" id="seg">
         <button type="button" data-v="append">追加在后面</button>

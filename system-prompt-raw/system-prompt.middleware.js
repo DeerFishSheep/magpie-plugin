@@ -5,7 +5,8 @@
 //    "agents": [],
 //    "presets": [
 //      {"name": "A", "text": "…", "enabled": true},
-//      {"name": "B", "text": "…", "enabled": true, "match": ["B1"]}
+//      {"name": "B", "text": "…", "enabled": true, "match": ["B1"],
+//       "attach": {"names": ["A"], "position": "after"}}
 //    ]}
 //
 // Rules, in order:
@@ -16,7 +17,14 @@
 //      specific preset claims.
 //   4. A request that hits any specific preset gets only those; otherwise it
 //      gets every general one.
-//   5. The picked presets are joined with a blank line and inserted once, at
+//   5. A picked preset may carry other saved presets with it: "attach.names"
+//      lists them by name, in order, and "attach.position" ("after" by
+//      default, or "before") says whether they follow or precede its own text.
+//      This is how a specific preset keeps a general one without giving up its
+//      exclusivity. An attached preset is skipped when it is disabled, has no
+//      text, or does not exist; attachment is one level deep, never recursive,
+//      and no preset is injected twice.
+//   6. The picked presets are joined with a blank line and inserted once, at
 //      "position" ("append" by default, keeping an agent's prompt cache).
 //
 // agents, when given, limits the whole thing to those agent ids.
@@ -31,21 +39,10 @@ export function onRequest(body, ctx) {
   if (Array.isArray(o.agents) && o.agents.length && !o.agents.includes(ctx.agent)) return
 
   const model = String(body.model ?? ctx.model ?? "")
-  const specific = []
-  const general = []
-  for (const p of items) {
-    if (!p.text) continue
-    if (p.match.length) {
-      if (p.match.some((k) => model.includes(k))) specific.push(p)
-    } else {
-      general.push(p)
-    }
-  }
+  const parts = pick(items, model)
+  if (!parts.length) return
 
-  const picked = specific.length ? specific : general
-  if (!picked.length) return
-
-  const prompt = picked.map((p) => p.text).join("\n\n")
+  const prompt = parts.join("\n\n")
   const before = o.position === "prepend"
   switch (ctx.protocol) {
     case "anthropic":
@@ -67,16 +64,59 @@ function presets(o) {
     for (const raw of o.presets) {
       if (!raw || typeof raw !== "object") continue
       if (raw.enabled === false) continue
+      const name = typeof raw.name === "string" ? raw.name : ""
       const text = typeof raw.text === "string" ? raw.text : ""
       const match = Array.isArray(raw.match) ? raw.match.filter((m) => typeof m === "string" && m) : []
-      out.push({ text, match })
+      const a = raw.attach && typeof raw.attach === "object" ? raw.attach : null
+      const attach = a && Array.isArray(a.names) ? a.names.filter((n) => typeof n === "string" && n) : []
+      const at = a && a.position === "before" ? "before" : "after"
+      out.push({ name, text, match, attach, at })
     }
     return out
   }
   if (typeof o.system_prompt === "string" && o.system_prompt) {
-    return [{ text: o.system_prompt, match: [] }]
+    return [{ name: "", text: o.system_prompt, match: [], attach: [], at: "after" }]
   }
   return []
+}
+
+// The texts to inject, in order: whichever presets the model claims, each with
+// the presets it carries sitting before or after its own text.
+function pick(items, model) {
+  const byName = new Map()
+  for (const p of items) if (p.name) byName.set(p.name, p)
+
+  const specific = []
+  const general = []
+  for (const p of items) {
+    if (!p.text) continue
+    if (p.match.length) {
+      if (p.match.some((k) => model.includes(k))) specific.push(p)
+    } else {
+      general.push(p)
+    }
+  }
+
+  const picked = specific.length ? specific : general
+  const seen = new Set()
+  const out = []
+  const add = (p) => {
+    if (!p || !p.text || seen.has(p)) return
+    seen.add(p)
+    out.push(p.text)
+  }
+
+  for (const p of picked) {
+    const carried = []
+    for (const n of p.attach) {
+      const c = byName.get(n)
+      if (c && c !== p) carried.push(c)
+    }
+    if (p.at === "before") carried.forEach(add)
+    add(p)
+    if (p.at !== "before") carried.forEach(add)
+  }
+  return out
 }
 
 function anthropic(body, prompt, before) {

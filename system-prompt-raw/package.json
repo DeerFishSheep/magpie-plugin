@@ -1,7 +1,7 @@
 {
   "name": "middleware-system-prompt-raw",
-  "version": "0.6.0",
-  "description": "New API system prompt as magpie middleware: several named prompts, each switchable and bindable to models by keyword, with a plain-text settings page",
+  "version": "0.7.0",
+  "description": "New API system prompt as magpie middleware: several named prompts, each switchable, bindable to models by keyword, and able to carry other presets before or after itself, with a plain-text settings page",
   "type": "module",
   "files": [
     "system-prompt.middleware.js",
