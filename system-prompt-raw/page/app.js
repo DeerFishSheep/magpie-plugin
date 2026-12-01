@@ -37,10 +37,14 @@ const statusEl = $("status")
 const countEl = $("count")
 const dirtyEl = $("dirty")
 const railEl = $("rail")
+const skipList = $("skipList")
+const skipManual = $("skipManual")
+const skipHint = $("skipHint")
+const delEl = $("del")
 
 const HINTS = {
-  append: "保持 agent 提示词缓存有效，通常选这个。",
-  prepend: "放在 agent 自己的提示词之前，等于每轮重读整段。",
+  append: "",
+  prepend: "每轮重读整段，缓存失效",
 }
 
 let opts = {} // full options object, source of truth
@@ -48,6 +52,9 @@ let selected = null // preset name loaded in the editor, null = unsaved new one
 let dirty = false
 let attachNames = [] // other presets carried by the one being edited, in order
 let attachPos = "after" // where they sit relative to this preset's own text
+let providerSlugs = [] // providers magpie knows about, read once at boot
+let providerCount = -1 // how many the bridge returned, -1 = not asked yet
+let skipPicked = new Set() // providers this preset must stay away from
 
 const countLines = (s) => (s ? s.split(/\r\n|\r|\n/).length : 0)
 const presets = () => (Array.isArray(opts.presets) ? opts.presets : [])
@@ -73,13 +80,34 @@ function refreshSwitch() {
 
 function refreshMatchHint() {
   const n = splitList(matchEl.value).length
-  matchHint.textContent = n
-    ? `只对名字含这些词的模型生效；其它提示词会被这些模型让开。`
-    : "留空表示不绑定：所有没被别的提示词占用的模型都会用上它。"
+  matchHint.textContent = n ? `只对名字含这 ${n} 个关键词的模型生效` : ""
 }
 
+// What the form holds right now, in the same shape `save` would write. Comparing
+// this against the last saved snapshot means reverting your own edit clears the
+// "未保存" badge on its own — no need to hunt for what you touched.
+function editorSnapshot() {
+  const manual = splitList(skipManual.value)
+  const skip = [...skipPicked, ...manual].sort()
+  return JSON.stringify({
+    name: nameEl.value.trim(),
+    text: ta.value,
+    enabled: enabledEl.checked,
+    match: splitList(matchEl.value),
+    skip,
+    attach: attachNames.length ? { names: attachNames.slice(), position: attachPos } : null,
+    position: posEl.value === "prepend" ? "prepend" : "append",
+    agents: splitList(agents.value),
+  })
+}
+
+let savedSnapshot = null
+
 function markDirty() {
-  dirty = true
+  if (savedSnapshot === null) savedSnapshot = editorSnapshot()
+  const changed = editorSnapshot() !== savedSnapshot
+  dirty = changed
+  dirtyEl.textContent = changed ? "未保存" : ""
   refreshMeta()
 }
 
@@ -92,7 +120,7 @@ function paintAttachSeg(value) {
 function refreshAttachHint() {
   const me = nameEl.value.trim() || "这套"
   if (!attachNames.length) {
-    attachHint.textContent = "不拼别的规则：这套只注入自己的正文。"
+    attachHint.textContent = ""
     return
   }
   const seq = attachPos === "before" ? [...attachNames, me] : [me, ...attachNames]
@@ -197,6 +225,71 @@ function dropAttach(i) {
   markDirty()
 }
 
+// Providers magpie currently has, so the user picks names instead of typing
+// them. The bridge only answers when the manifest declares providers:list;
+// without it we fall back to the free-text box.
+async function loadProviders() {
+  // Straight from the bridge: every provider magpie knows about, id only.
+  let all = []
+  try {
+    const raw = await magpie.read("providers:list")
+    const arr = Array.isArray(raw) ? raw
+      : Array.isArray(raw && raw.providers) ? raw.providers
+      : Array.isArray(raw && raw.data) ? raw.data
+      : []
+    all = arr
+      .map((p) => (typeof p === "string" ? p : p && (p.slug || p.id || p.key)))
+      .filter((s) => typeof s === "string" && s)
+  } catch (e) {
+    all = []
+  }
+  providerCount = all.length
+  providerSlugs = all
+  skipManual.hidden = all.length > 0
+  renderSkip()
+}
+
+function refreshSkipHint() {
+  const n = skipPicked.size
+  skipHint.textContent = n ? `不注入：${[...skipPicked].join("、")}` : ""
+}
+
+function renderSkip() {
+  skipList.textContent = ""
+  const names = [...new Set([...providerSlugs, ...skipPicked])]
+  if (!names.length) {
+    const s = document.createElement("span")
+    s.className = "skip-empty"
+    s.textContent = "读不到提供商列表，在下面手填前缀"
+    skipList.appendChild(s)
+  }
+  for (const n of names) {
+    const b = document.createElement("button")
+    b.type = "button"
+    b.className = "skip-chip" + (skipPicked.has(n) ? " on" : "")
+    b.textContent = n
+    b.title = skipPicked.has(n) ? "点击取消跳过" : "点击跳过这个提供商"
+    b.addEventListener("click", () => {
+      if (skipPicked.has(n)) skipPicked.delete(n)
+      else skipPicked.add(n)
+      renderSkip()
+      refreshSkipHint()
+      markDirty()
+    })
+    skipList.appendChild(b)
+  }
+}
+
+function addManualSkip() {
+  const add = splitList(skipManual.value)
+  if (!add.length) return
+  for (const n of add) skipPicked.add(n)
+  skipManual.value = ""
+  renderSkip()
+  refreshSkipHint()
+  markDirty()
+}
+
 function renderRail() {
   railEl.textContent = ""
   const list = presets()
@@ -237,6 +330,10 @@ function fillEditor(p) {
   ta.value = typeof p.text === "string" ? p.text : ""
   enabledEl.checked = p.enabled !== false
   matchEl.value = Array.isArray(p.match) ? p.match.join(", ") : ""
+  skipPicked = new Set(Array.isArray(p.skipProviders) ? p.skipProviders : [])
+  skipManual.value = ""
+  renderSkip()
+  refreshSkipHint()
   const a = p.attach && typeof p.attach === "object" ? p.attach : null
   attachNames = a && Array.isArray(a.names) ? a.names.filter((n) => typeof n === "string" && n) : []
   attachPos = a && a.position === "before" ? "before" : "after"
@@ -246,6 +343,9 @@ function fillEditor(p) {
   refreshMatchHint()
   renderAttach()
   dirty = false
+  savedSnapshot = editorSnapshot()
+  dirtyEl.textContent = ""
+  refreshDelState()
   refreshMeta()
   renderRail()
 }
@@ -256,6 +356,10 @@ function clearEditor() {
   ta.value = ""
   enabledEl.checked = true
   matchEl.value = ""
+  skipPicked = new Set()
+  skipManual.value = ""
+  renderSkip()
+  refreshSkipHint()
   attachNames = []
   attachPos = "after"
   agents.value = Array.isArray(opts.agents) ? opts.agents.join(", ") : ""
@@ -264,6 +368,9 @@ function clearEditor() {
   refreshMatchHint()
   renderAttach()
   dirty = false
+  savedSnapshot = editorSnapshot()
+  dirtyEl.textContent = ""
+  refreshDelState()
   refreshMeta()
   renderRail()
 }
@@ -310,6 +417,8 @@ async function save({ silent = false, announce } = {}) {
   const entry = { name, text: ta.value, enabled: enabledEl.checked }
   const match = splitList(matchEl.value)
   if (match.length) entry.match = match
+  addManualSkip()
+  if (skipPicked.size) entry.skipProviders = [...skipPicked]
   if (attachNames.length) entry.attach = { names: attachNames.slice(), position: attachPos }
 
   if (idx >= 0) list[idx] = entry
@@ -331,6 +440,8 @@ async function save({ silent = false, announce } = {}) {
     if (idx >= 0) {
       selected = name
       dirty = false
+      savedSnapshot = editorSnapshot()
+      dirtyEl.textContent = ""
       refreshMeta()
       renderRail()
     } else {
@@ -412,6 +523,38 @@ async function newPreset() {
   nameEl.focus()
 }
 
+// Nothing to delete until a preset is actually loaded into the editor.
+function refreshDelState() {
+  delEl.disabled = selected === null
+  if (selected === null) disarmDelete()
+}
+
+let delArmed = false
+let delTimer = null
+
+function disarmDelete() {
+  delArmed = false
+  clearTimeout(delTimer)
+  delEl.textContent = "删除"
+  delEl.classList.remove("danger")
+}
+
+// Two-step confirmation on the button itself: a native confirm() dialog is not
+// guaranteed to exist inside this webview, and a mis-click must not wipe a preset.
+function onDeleteClick() {
+  if (selected === null) return
+  if (!delArmed) {
+    delArmed = true
+    delEl.textContent = "确认删除"
+    delEl.classList.add("danger")
+    clearTimeout(delTimer)
+    delTimer = setTimeout(disarmDelete, 4000)
+    return
+  }
+  disarmDelete()
+  remove()
+}
+
 async function remove() {
   if (selected === null) {
     statusEl.textContent = "先选中一套要删除的"
@@ -446,6 +589,7 @@ async function remove() {
 
 async function main() {
   await magpie.ready
+  await loadProviders()
   try {
     paint(await magpie.options.get())
   } catch (err) {
@@ -462,6 +606,13 @@ async function main() {
     refreshMatchHint()
     markDirty()
   })
+  skipManual.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault()
+      addManualSkip()
+    }
+  })
+  skipManual.addEventListener("blur", addManualSkip)
   agents.addEventListener("input", markDirty)
   enabledEl.addEventListener("change", toggleEnabled)
 
@@ -482,7 +633,7 @@ async function main() {
   })
 
   $("save").addEventListener("click", () => save())
-  $("del").addEventListener("click", remove)
+  delEl.addEventListener("click", onDeleteClick)
 
   document.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === "s") {

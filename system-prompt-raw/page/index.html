@@ -10,8 +10,20 @@
 <body>
 <main>
   <header class="head">
-    <h1>系统提示词</h1>
-    <p>可以保存多套，同时启用几套。绑定了模型的提示词只对该模型生效，其它提示词会自动让开。</p>
+    <div class="head-text">
+      <h1>系统提示词</h1>
+      <p>可以保存多套，同时启用几套。绑定了模型的提示词只对该模型生效，其它提示词会自动让开。</p>
+    </div>
+    <div class="head-side">
+      <div class="head-status">
+        <span class="dirty" id="dirty"></span>
+        <span class="status" id="status"></span>
+      </div>
+      <div class="head-buttons">
+        <button class="primary" id="save">保存</button>
+        <button class="ghost" id="del">删除</button>
+      </div>
+    </div>
   </header>
 
   <nav class="rail" id="rail"></nav>
@@ -30,57 +42,70 @@
 
     <div class="bar">
       <span class="count" id="count">0 字 · 0 行</span>
-      <span class="dirty" id="dirty"></span>
     </div>
   </section>
 
   <section class="opts">
-    <label class="opt">
-      <span class="opt-label">绑定模型 <span class="opt-note">留空 = 所有模型可用</span></span>
-      <input id="match" placeholder="填模型名或关键词，逗号分隔，如 claude, gpt-5" autocomplete="off" spellcheck="false">
-      <p class="opt-hint" id="matchHint">留空表示不绑定：所有没被别的提示词占用的模型都会用上它。</p>
-    </label>
+    <section class="group">
+      <h2 class="group-title">生效范围</h2>
+      <div class="opt-row">
+        <label class="opt-key" for="match">绑定模型</label>
+        <div class="opt-val">
+          <input id="match" placeholder="留空 = 所有模型；或填关键词，逗号分隔" autocomplete="off" spellcheck="false">
+          <p class="opt-hint" id="matchHint"></p>
+        </div>
+      </div>
+      <div class="opt-row">
+        <span class="opt-key">跳过提供商</span>
+        <div class="opt-val">
+          <div class="skip-chips" id="skipList"></div>
+          <input id="skipManual" class="skip-manual" placeholder="手填前缀，逗号分隔" autocomplete="off" spellcheck="false" hidden>
+          <p class="opt-hint" id="skipHint"></p>
+        </div>
+      </div>
+    </section>
 
-    <div class="opt">
-      <span class="opt-label">拼接其它规则 <span class="opt-note">按顺序拼；停用的不拼</span></span>
-      <div class="attach-row">
-        <select id="attachPick"></select>
-        <button type="button" class="mini" id="attachAdd">加上</button>
+    <section class="group">
+      <h2 class="group-title">组合规则</h2>
+      <div class="opt-row">
+        <span class="opt-key">拼接规则</span>
+        <div class="opt-val">
+          <div class="attach-row">
+            <select id="attachPick"></select>
+            <button type="button" class="mini" id="attachAdd">加上</button>
+          </div>
+          <ol class="attach-list" id="attachList"></ol>
+          <div class="seg" id="attachSeg">
+            <button type="button" data-v="before">拼在前面</button>
+            <button type="button" data-v="after">拼在后面</button>
+          </div>
+          <p class="opt-hint" id="attachHint"></p>
+        </div>
       </div>
-      <ol class="attach-list" id="attachList"></ol>
-      <div class="seg" id="attachSeg">
-        <button type="button" data-v="before">拼在我前面</button>
-        <button type="button" data-v="after">拼在我后面</button>
-      </div>
-      <p class="opt-hint" id="attachHint">不拼别的规则：这套只注入自己的正文。</p>
-    </div>
+    </section>
 
-    <div class="opt">
-      <span class="opt-label">注入位置 <span class="opt-note">全部提示词共用</span></span>
-      <div class="seg" id="seg">
-        <button type="button" data-v="append">追加在后面</button>
-        <button type="button" data-v="prepend">放在前面</button>
+    <section class="group">
+      <h2 class="group-title">注入方式</h2>
+      <div class="opt-row">
+        <span class="opt-key">位置</span>
+        <div class="opt-val">
+          <div class="seg" id="seg">
+            <button type="button" data-v="append">追加在后面</button>
+            <button type="button" data-v="prepend">放在前面</button>
+          </div>
+          <input type="hidden" id="position" value="append">
+          <p class="opt-hint" id="posHint"></p>
+        </div>
       </div>
-      <p class="opt-hint" id="posHint">保持 agent 提示词缓存有效，通常选这个。</p>
-      <input type="hidden" id="position" value="append">
-    </div>
-
-    <details class="more">
-      <summary>按 agent 筛选</summary>
-      <div class="opt-body">
-        <label class="opt">
-          <span class="opt-label">仅这些 agent <span class="opt-note">留空 = 全部</span></span>
-          <input id="agents" placeholder="claude, codex" autocomplete="off" spellcheck="false">
-        </label>
+      <div class="opt-row">
+        <label class="opt-key" for="agents">仅这些 agent</label>
+        <div class="opt-val">
+          <input id="agents" placeholder="留空 = 全部，如 claude, codex" autocomplete="off" spellcheck="false">
+        </div>
       </div>
-    </details>
+    </section>
   </section>
 
-  <footer class="foot">
-    <button class="primary" id="save">保存</button>
-    <button class="ghost" id="del">删除</button>
-    <span class="status" id="status"></span>
-  </footer>
 </main>
 <script src="app.js"></script>
 </body>

@@ -67,15 +67,22 @@ function presets(o) {
       const name = typeof raw.name === "string" ? raw.name : ""
       const text = typeof raw.text === "string" ? raw.text : ""
       const match = Array.isArray(raw.match) ? raw.match.filter((m) => typeof m === "string" && m) : []
+      // Providers this preset must stay away from, matched by model-id prefix
+      // (`remote-magpie/cpa/ollama` -> `remote-magpie`). Used to stop the same
+      // prompt being injected twice when a local gateway forwards to a remote
+      // one that runs this plugin too.
+      const skipProviders = Array.isArray(raw.skipProviders)
+        ? raw.skipProviders.filter((s) => typeof s === "string" && s)
+        : []
       const a = raw.attach && typeof raw.attach === "object" ? raw.attach : null
       const attach = a && Array.isArray(a.names) ? a.names.filter((n) => typeof n === "string" && n) : []
       const at = a && a.position === "before" ? "before" : "after"
-      out.push({ name, text, match, attach, at })
+      out.push({ name, text, match, skipProviders, attach, at })
     }
     return out
   }
   if (typeof o.system_prompt === "string" && o.system_prompt) {
-    return [{ name: "", text: o.system_prompt, match: [], attach: [], at: "after" }]
+    return [{ name: "", text: o.system_prompt, match: [], skipProviders: [], attach: [], at: "after" }]
   }
   return []
 }
@@ -90,6 +97,8 @@ function pick(items, model) {
   const general = []
   for (const p of items) {
     if (!p.text) continue
+    // Stay away from models served by an excluded provider.
+    if (p.skipProviders.length && p.skipProviders.some((k) => model === k || model.startsWith(`${k}/`))) continue
     if (p.match.length) {
       if (p.match.some((k) => model.includes(k))) specific.push(p)
     } else {
