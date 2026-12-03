@@ -17,7 +17,26 @@ import { fileURLToPath } from "node:url"
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PAGE = path.join(HERE, "page")
 const GROUPS_JS = path.join(PAGE, "groups.js")
-const BIN = "/Applications/magpie.app/Contents/MacOS/magpie"
+// magpie 可执行文件：Mac 在 app 包里，Linux 服务器在 /usr/local/bin
+const BIN_CANDIDATES = [
+  process.env.MAGPIE_BIN,
+  "/Applications/magpie.app/Contents/MacOS/magpie",
+  "/usr/local/bin/magpie",
+  "/usr/bin/magpie",
+].filter(Boolean)
+let binPath = null
+function magpieBin() {
+  if (binPath) return binPath
+  for (const p of BIN_CANDIDATES) {
+    try {
+      fs.accessSync(p, fs.constants.X_OK)
+      binPath = p
+      return binPath
+    } catch {}
+  }
+  binPath = "magpie"
+  return binPath
+}
 const CONFIG_DIR = process.env.MAGPIE_CONFIG_DIR || path.join(os.homedir(), ".config", "magpie")
 const PLUGINS_JSON = path.join(CONFIG_DIR, "plugins.json")
 const PROVIDERS_JSON = path.join(CONFIG_DIR, "providers.json")
@@ -220,7 +239,7 @@ function applyOnce() {
     if (!want.length) return
     if (same(want, group.members)) return
     const arg = "models=" + want.join(",")
-    execFile(BIN, ["group", "set", groupId, arg], { timeout: 15000 }, (err, stdout, stderr) => {
+    execFile(magpieBin(), ["group", "set", groupId, arg], { timeout: 15000 }, (err, stdout, stderr) => {
       if (err) {
         log("切换失败:", groupId, String(err.message || err), String(stderr || "").trim().slice(0, 300))
       } else {
@@ -241,20 +260,29 @@ setTimeout(() => {
 }, 1200)
 
 // 配置一改就立刻应用一次（页面保存后不用等到下一个边界）。
-// 服务器上的宿主不会因为选项变化而重启，所以不能只靠加载时那一次。
+// magpie 可能用“写临时文件再改名”的方式保存，监听文件本身会失效，
+// 所以监听整个配置目录；目录也监听不了时退回监听文件。
 try {
   if (globalThis.__groupTimeOrderWatcher) {
     try {
       globalThis.__groupTimeOrderWatcher.close()
     } catch {}
   }
-  const watcher = fs.watch(PLUGINS_JSON, { persistent: false }, () => {
+  const bounce = () => {
     clearTimeout(globalThis.__groupTimeOrderWatchTimer)
     globalThis.__groupTimeOrderWatchTimer = setTimeout(() => {
       applyOnce()
       schedule()
     }, 500)
-  })
+  }
+  let watcher
+  try {
+    watcher = fs.watch(CONFIG_DIR, { persistent: false }, (_event, name) => {
+      if (!name || String(name).includes("plugins.json")) bounce()
+    })
+  } catch {
+    watcher = fs.watch(PLUGINS_JSON, { persistent: false }, bounce)
+  }
   watcher.on?.("error", () => {})
   globalThis.__groupTimeOrderWatcher = watcher
 } catch (e) {
