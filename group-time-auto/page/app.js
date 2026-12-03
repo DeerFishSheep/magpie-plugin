@@ -1,0 +1,518 @@
+// 时段路由 的设置页：选路由组、排默认顺序、加时段规则。
+// 每个路由组各存各的默认顺序和规则，互不影响。
+// 每条规则自己保存、保存后收起，点开才编辑。
+// 路由组列表来自 groups.js（插件后台写的快照），配置存在插件选项里。
+
+const $ = (id) => document.getElementById(id)
+const MARK = "group-time-auto"
+
+let groups = []
+let selected = ""
+let savedByGroup = {} // gid → { defaultOrder, rules }（已保存的）
+let drafts = new Map() // gid → { defaultOrder, rules, rules[]._open }（界面上正在编辑的）
+
+const short = (id) => {
+  const i = String(id).indexOf("/")
+  return i >= 0 ? String(id).slice(i + 1) : String(id)
+}
+
+function groupsFromScript() {
+  const v = window.__MAGPIE_GROUPS__
+  return v && Array.isArray(v.groups) ? v.groups : []
+}
+
+function ruleJSON(r) {
+  return JSON.stringify({
+    id: r.id,
+    name: r.name || "",
+    on: r.on !== false,
+    days: (r.days || []).slice().sort(),
+    start: r.start || "",
+    end: r.end || "",
+    order: (r.order || []).slice(),
+  })
+}
+
+const cleanRule = (r) => JSON.parse(ruleJSON(r))
+
+function cleanGroup(g) {
+  return {
+    defaultOrder: (g.defaultOrder || []).slice(),
+    rules: (g.rules || []).map(cleanRule),
+  }
+}
+
+function setStatus(text) {
+  $("status").textContent = text || ""
+}
+
+function currentGroup() {
+  return groups.find((g) => g.id === selected) || null
+}
+
+function ensureDraft(gid) {
+  if (!gid) return
+  if (drafts.has(gid)) return
+  const saved = savedByGroup[gid]
+  const g = groups.find((x) => x.id === gid)
+  const base = saved || { defaultOrder: g ? g.members.slice() : [], rules: [] }
+  drafts.set(gid, {
+    defaultOrder: (base.defaultOrder || []).slice(),
+    rules: (base.rules || []).map((r) => ({ ...cleanRule(r), _open: false })),
+  })
+}
+
+const draft = () => drafts.get(selected) || { defaultOrder: [], rules: [] }
+
+function savedGroup(gid) {
+  return savedByGroup[gid] || null
+}
+
+function fitOrder(order, members) {
+  const have = new Set(members)
+  const out = []
+  for (const id of order || []) if (have.has(id) && !out.includes(id)) out.push(id)
+  for (const id of members) if (!out.includes(id)) out.push(id)
+  return out
+}
+
+function chips(box, ids, empty) {
+  box.innerHTML = ""
+  if (!ids.length) {
+    const s = document.createElement("span")
+    s.className = "none"
+    s.textContent = empty || "—"
+    box.append(s)
+    return
+  }
+  for (const id of ids) {
+    const c = document.createElement("span")
+    c.className = "chip"
+    c.textContent = short(id)
+    c.title = id
+    box.append(c)
+  }
+}
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag)
+  if (cls) n.className = cls
+  if (text !== undefined) n.textContent = text
+  return n
+}
+
+function renderGroups() {
+  const sel = $("group")
+  sel.innerHTML = ""
+  if (!groups.length) {
+    const o = document.createElement("option")
+    o.value = ""
+    o.textContent = "没有读到路由组，点右上角刷新列表"
+    sel.append(o)
+    sel.disabled = true
+    return
+  }
+  sel.disabled = false
+  const blank = document.createElement("option")
+  blank.value = ""
+  blank.textContent = "选一个路由组"
+  sel.append(blank)
+  for (const g of groups) {
+    const o = document.createElement("option")
+    o.value = g.id
+    o.textContent = g.name + "（" + g.id + "）"
+    sel.append(o)
+  }
+  sel.value = selected || ""
+  const g = currentGroup()
+  $("sub").textContent = g && g.routing && g.routing !== "order"
+    ? "这个组现在不是「按顺序」路由，换顺序不会生效。"
+    : ""
+}
+
+function renderOrders() {
+  const g = currentGroup()
+  chips($("current"), g ? g.members : [], g ? "没有成员" : "先选路由组")
+  const box = $("order")
+  box.innerHTML = ""
+  if (!g) {
+    box.append(el("span", "none", "先选路由组"))
+    $("orderBadge").textContent = ""
+    return
+  }
+  const d = draft()
+  d.defaultOrder = fitOrder(d.defaultOrder, g.members)
+  d.defaultOrder.forEach((id, i) => {
+    const row = el("div", "oline")
+    const name = el("span", "oname", short(id))
+    name.title = id
+    const swap = (a, b) => {
+      ;[d.defaultOrder[a], d.defaultOrder[b]] = [d.defaultOrder[b], d.defaultOrder[a]]
+      renderOrders()
+      setStatus("默认顺序有改动，点「保存默认顺序」")
+    }
+    const up = el("button", "mini", "↑")
+    up.disabled = i === 0
+    up.onclick = () => swap(i - 1, i)
+    const down = el("button", "mini", "↓")
+    down.disabled = i === d.defaultOrder.length - 1
+    down.onclick = () => swap(i + 1, i)
+    row.append(el("span", "onum", String(i + 1)), name, up, down)
+    box.append(row)
+  })
+  const s = savedGroup(selected)
+  const dirty = s ? JSON.stringify(d.defaultOrder) !== JSON.stringify(s.defaultOrder || []) : false
+  $("orderBadge").textContent = dirty ? "未保存" : ""
+}
+
+// 把当前组的编辑内容存进插件选项
+async function saveCurrent(note) {
+  if (!selected) return
+  savedByGroup[selected] = cleanGroup(draft())
+  const body = {
+    __id: MARK,
+    groupId: selected,
+    byGroup: Object.fromEntries(Object.entries(savedByGroup).map(([k, v]) => [k, cleanGroup(v)])),
+  }
+  const stored = await window.magpie.options.set(body)
+  if (stored && typeof stored === "object" && stored.byGroup) {
+    savedByGroup = {}
+    for (const [k, v] of Object.entries(stored.byGroup)) savedByGroup[k] = cleanGroup(v)
+    const d = drafts.get(selected)
+    if (d) {
+      const s = savedByGroup[selected]
+      if (s) {
+        d.defaultOrder = s.defaultOrder.slice()
+        d.rules = s.rules.map((r) => {
+          const prev = d.rules.find((x) => x.id === r.id)
+          return { ...cleanRule(r), _open: prev ? prev._open : false }
+        })
+      }
+    }
+  }
+  setStatus(note || "已保存，到点自动生效")
+}
+
+function renderRuleOrder(box, rule) {
+  box.innerHTML = ""
+  const g = currentGroup()
+  const ids = g ? fitOrder(rule.order, g.members) : rule.order.slice()
+  rule.order = ids
+  ids.forEach((id, i) => {
+    const row = el("div", "oline")
+    const name = el("span", "oname", short(id))
+    name.title = id
+    const up = el("button", "mini", "↑")
+    up.disabled = i === 0
+    up.onclick = () => {
+      const a = rule.order
+      ;[a[i - 1], a[i]] = [a[i], a[i - 1]]
+      renderRuleOrder(box, rule)
+      markRule(rule)
+    }
+    const down = el("button", "mini", "↓")
+    down.disabled = i === ids.length - 1
+    down.onclick = () => {
+      const a = rule.order
+      ;[a[i + 1], a[i]] = [a[i], a[i + 1]]
+      renderRuleOrder(box, rule)
+      markRule(rule)
+    }
+    row.append(el("span", "onum", String(i + 1)), name, up, down)
+    box.append(row)
+  })
+}
+
+function dayText(r) {
+  const d = r.days || []
+  if (d.includes("weekday") && d.includes("weekend")) return "每天"
+  if (d.includes("weekend")) return "周末"
+  if (d.includes("weekday")) return "工作日"
+  return "没选日期"
+}
+
+function minutesOf(s) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || ""))
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
+
+// 结束早于开始 = 跨到第二天
+function overnight(r) {
+  const s = minutesOf(r.start)
+  const e = minutesOf(r.end)
+  return s !== null && e !== null && e < s
+}
+
+function timeText(r) {
+  return dayText(r) + " " + (r.start || "--:--") + "–" + (overnight(r) ? "次日 " : "") + (r.end || "--:--")
+}
+
+function savedRuleJSON(rule) {
+  const g = savedGroup(selected)
+  const r = g && g.rules.find((x) => x.id === rule.id)
+  return r ? ruleJSON(r) : null
+}
+
+function markRule(rule) {
+  const card = document.querySelector('.rule[data-id="' + rule.id + '"]')
+  if (!card) return
+  const dirty = ruleJSON(rule) !== savedRuleJSON(rule)
+  card.classList.toggle("dirty", dirty)
+  const badge = card.querySelector(".rbadge")
+  if (badge) badge.textContent = dirty ? "未保存" : ""
+}
+
+function renderRules() {
+  const box = $("rules")
+  box.innerHTML = ""
+  const d = draft()
+  for (const rule of d.rules) {
+    const dirty = ruleJSON(rule) !== savedRuleJSON(rule)
+    const card = el("div", "rule" + (rule._open ? " open" : "") + (dirty ? " dirty" : ""))
+    card.dataset.id = rule.id
+
+    const head = el("div", "rule-head")
+    const caret = el("span", "caret", rule._open ? "▾" : "▸")
+    const title = el("span", "rtitle", rule.name || "未命名规则")
+    const time = el("span", "rtime", timeText(rule))
+    const flow = el("span", "rflow", (rule.order || []).map(short).join(" → "))
+    const badge = el("span", "rbadge", dirty ? "未保存" : "")
+    const sw = el("label", "switch")
+    const cb = document.createElement("input")
+    cb.type = "checkbox"
+    cb.checked = rule.on !== false
+    cb.onchange = () => {
+      rule.on = cb.checked
+      markRule(rule)
+    }
+    const track = el("span", "track")
+    track.append(el("span", "dot"))
+    sw.append(cb, track)
+    sw.onclick = (e) => e.stopPropagation()
+    head.append(caret, title, time, flow, badge, sw)
+    head.onclick = () => {
+      rule._open = !rule._open
+      card.classList.toggle("open", rule._open)
+      caret.textContent = rule._open ? "▾" : "▸"
+    }
+    card.append(head)
+
+    const body = el("div", "rule-body")
+
+    const nameRow = el("div", "row")
+    nameRow.append(el("span", "key", "名称"))
+    const name = document.createElement("input")
+    name.className = "ctl name"
+    name.placeholder = "规则名（可不填）"
+    name.value = rule.name || ""
+    name.oninput = () => {
+      rule.name = name.value
+      title.textContent = rule.name || "未命名规则"
+      markRule(rule)
+    }
+    nameRow.append(name)
+
+    const daysRow = el("div", "row")
+    daysRow.append(el("span", "key", "星期"))
+    const days = el("div", "chips days")
+    for (const [k, label] of [["weekday", "工作日"], ["weekend", "周末"]]) {
+      const b = el("button", "day" + ((rule.days || []).includes(k) ? " on" : ""), label)
+      b.onclick = () => {
+        const set = new Set(rule.days || [])
+        set.has(k) ? set.delete(k) : set.add(k)
+        rule.days = [...set]
+        b.classList.toggle("on", set.has(k))
+        time.textContent = timeText(rule)
+        markRule(rule)
+      }
+      days.append(b)
+    }
+    daysRow.append(days)
+
+    const timeRow = el("div", "row")
+    timeRow.append(el("span", "key", "时间"))
+    const times = el("div", "times")
+    const start = document.createElement("input")
+    start.type = "time"
+    start.className = "ctl"
+    start.value = rule.start || "09:00"
+    const refreshTime = () => {
+      next.style.display = overnight(rule) ? "" : "none"
+      time.textContent = timeText(rule)
+    }
+    start.onchange = () => {
+      rule.start = start.value
+      refreshTime()
+      markRule(rule)
+    }
+    const end = document.createElement("input")
+    end.type = "time"
+    end.className = "ctl"
+    end.value = rule.end || "12:00"
+    end.onchange = () => {
+      rule.end = end.value
+      refreshTime()
+      markRule(rule)
+    }
+    const next = el("span", "nextday", "次日")
+    next.style.display = overnight(rule) ? "" : "none"
+    times.append(start, el("span", "to", "到"), end, next)
+    timeRow.append(times)
+
+    const orderRow = el("div", "row top")
+    orderRow.append(el("span", "key", "顺序"))
+    const list = el("div", "olist")
+    renderRuleOrder(list, rule)
+    orderRow.append(list)
+
+    const foot = el("div", "rule-foot")
+    const del = el("button", "ghost danger", "删除")
+    let armed = 0
+    del.onclick = () => {
+      if (!armed) {
+        armed = setTimeout(() => {
+          armed = 0
+          del.textContent = "删除"
+        }, 4000)
+        del.textContent = "确认删除"
+        return
+      }
+      clearTimeout(armed)
+      const dd = draft()
+      dd.rules = dd.rules.filter((r) => r !== rule)
+      saveCurrent("规则已删除").then(() => renderAll())
+    }
+    const save = el("button", "primary", "保存")
+    save.onclick = async () => {
+      const g = currentGroup()
+      const dd = draft()
+      if (g && !dd.defaultOrder.length) dd.defaultOrder = g.members.slice()
+      rule._open = false
+      await saveCurrent("规则已保存")
+      renderAll()
+    }
+    foot.append(del, save)
+    body.append(nameRow, daysRow, timeRow, orderRow, foot)
+    card.append(body)
+
+    box.append(card)
+  }
+  $("empty").style.display = d.rules.length ? "none" : ""
+}
+
+function activeRule(rules, now) {
+  const weekend = now.getDay() === 0 || now.getDay() === 6
+  const cur = now.getHours() * 60 + now.getMinutes()
+  for (const r of rules) {
+    if (r.on === false) continue
+    const days = r.days || []
+    if (weekend ? !days.includes("weekend") : !days.includes("weekday")) continue
+    const s = minutesOf(r.start)
+    const e = minutesOf(r.end)
+    if (s === null || e === null || s === e) continue
+    if (s < e ? cur >= s && cur < e : cur >= s || cur < e) return r
+  }
+  return null
+}
+
+function refreshNow() {
+  const g = currentGroup()
+  if (!g) return setStatus("")
+  const s = savedGroup(selected)
+  const r = s ? activeRule(s.rules, new Date()) : null
+  setStatus("现在按：" + (r ? r.name || "规则" : "默认顺序"))
+}
+
+function renderAll() {
+  renderGroups()
+  renderOrders()
+  renderRules()
+  refreshNow()
+}
+
+async function load() {
+  groups = groupsFromScript()
+  const opts = (await window.magpie.options.get()) || {}
+  savedByGroup = {}
+  if (opts.byGroup && typeof opts.byGroup === "object") {
+    for (const [k, v] of Object.entries(opts.byGroup)) savedByGroup[k] = cleanGroup(v)
+  } else if (opts.groupId && Array.isArray(opts.rules)) {
+    // 旧格式：只有一份规则，归到当时选的那个组
+    savedByGroup[opts.groupId] = cleanGroup(opts)
+  }
+  selected = typeof opts.groupId === "string" ? opts.groupId : ""
+  if (selected && !groups.some((g) => g.id === selected)) selected = ""
+  if (!selected && groups.length === 1) selected = groups[0].id
+  drafts = new Map()
+  ensureDraft(selected)
+  renderAll()
+}
+
+$("group").onchange = async () => {
+  selected = $("group").value
+  ensureDraft(selected)
+  renderAll()
+  // 选哪个组是要记住的；只写选择，不带各组的规则草稿
+  const body = {
+    __id: MARK,
+    groupId: selected,
+    byGroup: Object.fromEntries(Object.entries(savedByGroup).map(([k, v]) => [k, cleanGroup(v)])),
+  }
+  await window.magpie.options.set(body)
+  setStatus(selected ? "已切到这个组" : "")
+}
+
+$("recapture").onclick = () => {
+  const g = currentGroup()
+  if (!g) return
+  draft().defaultOrder = g.members.slice()
+  renderOrders()
+  setStatus("已改成当前顺序，点「保存默认顺序」")
+}
+
+$("saveGroup").onclick = async () => {
+  const g = currentGroup()
+  const d = draft()
+  if (g && !d.defaultOrder.length) d.defaultOrder = g.members.slice()
+  await saveCurrent("已保存，到点自动生效")
+  renderAll()
+}
+
+$("add").onclick = () => {
+  const g = currentGroup()
+  const d = draft()
+  d.rules.push({
+    id: Math.random().toString(36).slice(2, 9),
+    name: "",
+    on: true,
+    days: ["weekday"],
+    start: "09:00",
+    end: "12:00",
+    order: g ? g.members.slice() : d.defaultOrder.slice(),
+    _open: true,
+  })
+  renderRules()
+}
+
+$("refresh").onclick = () => {
+  const old = document.querySelector("script[data-groups]")
+  if (old) old.remove()
+  const s = document.createElement("script")
+  s.src = "groups.js?v=" + Date.now()
+  s.dataset.groups = "1"
+  s.onload = () => {
+    groups = groupsFromScript()
+    for (const [gid, d] of drafts) {
+      const g = groups.find((x) => x.id === gid)
+      if (g) {
+        d.defaultOrder = fitOrder(d.defaultOrder, g.members)
+        for (const r of d.rules) r.order = fitOrder(r.order, g.members)
+      }
+    }
+    renderAll()
+    setStatus(groups.length ? "列表已刷新" : "还是没读到路由组")
+  }
+  document.head.append(s)
+}
+
+window.magpie.ready.then(load)

@@ -5,6 +5,7 @@
 | 目录 | 插件 | 说明 |
 | --- | --- | --- |
 | `system-prompt-raw/` | `middleware-system-prompt-raw` | 系统提示词中间件（fork 自 `@magpie-community/middleware-system-prompt`），多一个纯文本设置页：提示词按原文粘贴，不用写 JSON、不用把换行转成 `\n`。 |
+| `group-time-auto/` | `magpie-group-time-auto` | 时段路由：给路由组按时间段切换模型顺序。每组各存各的规则；某条规则生效时把成员顺序换成它的顺序，没规则生效时还原默认顺序。设置页可选组、排默认顺序、加规则（工作日/周末 + 起止时间 + 顺序）。 |
 
 ## 安装
 
