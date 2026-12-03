@@ -11,7 +11,7 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { execFile } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import { fileURLToPath } from "node:url"
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -38,6 +38,27 @@ function magpieBin() {
   return binPath
 }
 const CONFIG_DIR = process.env.MAGPIE_CONFIG_DIR || path.join(os.homedir(), ".config", "magpie")
+const PLUGIN_ID = "group-time-auto"
+
+// 服务器上保存选项不会像 Mac 那样自动重启插件宿主：
+// 这里自己来——起一个脱离父进程的小脚本，1 秒后 off/on 本插件。
+// 只重启这一个插件，magpie 网关和其他插件照常跑。
+function restartSelf() {
+  if (process.platform === "darwin") return
+  if (globalThis.__groupTimeOrderRestarting) return
+  globalThis.__groupTimeOrderRestarting = true
+  const bin = magpieBin()
+  const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'"
+  const cmd = "sleep 1; " + q(bin) + " plugin off " + PLUGIN_ID + " >/dev/null 2>&1; " + q(bin) + " plugin on " + PLUGIN_ID + " >/dev/null 2>&1"
+  try {
+    const child = spawn("/bin/sh", ["-c", cmd], { detached: true, stdio: "ignore" })
+    child.unref()
+    log("配置变了，重启插件", PLUGIN_ID)
+  } catch (e) {
+    globalThis.__groupTimeOrderRestarting = false
+    log("重启插件失败:", String(e?.message || e))
+  }
+}
 const PLUGINS_JSON = path.join(CONFIG_DIR, "plugins.json")
 const PROVIDERS_JSON = path.join(CONFIG_DIR, "providers.json")
 const MARK = "group-time-auto"
@@ -284,8 +305,12 @@ try {
   const bounce = () => {
     clearTimeout(globalThis.__groupTimeOrderWatchTimer)
     globalThis.__groupTimeOrderWatchTimer = setTimeout(() => {
-      applyOnce()
-      schedule()
+      if (process.platform === "darwin") {
+        applyOnce()
+        schedule()
+      } else {
+        restartSelf()
+      }
     }, 500)
   }
   let watcher
@@ -307,8 +332,12 @@ globalThis.__groupTimeOrderStampTimer = setInterval(() => {
   const t = configStamp()
   if (t && t !== lastConfigStamp) {
     lastConfigStamp = t
-    applyOnce()
-    schedule()
+    if (process.platform === "darwin") {
+      applyOnce()
+      schedule()
+    } else {
+      restartSelf()
+    }
   }
 }, 2000)
 
