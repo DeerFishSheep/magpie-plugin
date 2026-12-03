@@ -492,12 +492,17 @@ async function load() {
   }
   selected = typeof opts.groupId === "string" ? opts.groupId : ""
   drafts = new Map()
+  // 页面重载时可能读到还没写完的旧选项：只剩一个组时按它来
+  if (!selected && Object.keys(savedByGroup).length === 1) selected = Object.keys(savedByGroup)[0]
   if (selected && groups.some((g) => g.id === selected)) ensureDraft(selected)
   ensureSelected()
   ensureDraft(selected)
   renderAll()
-  // 组列表还没生成好（刚装好、后台刚写）时，过一会儿自动再试一次
-  if (!groups.length) setTimeout(() => $("refresh").click(), 800)
+  // 保存后页面会整体重载，这时后台还没写好组列表：连续重试，直到读到为止
+  if (!groups.length) {
+    groupRetries = 8
+    setTimeout(() => loadGroups(), 600)
+  }
 }
 
 // 组列表为空或选中的组不在了：只剩一个组时自动选上
@@ -563,7 +568,9 @@ $("add").onclick = () => {
   renderRules()
 }
 
-$("refresh").onclick = () => {
+let groupRetries = 0
+
+function loadGroups(note) {
   const old = document.querySelector("script[data-groups]")
   if (old) old.remove()
   const s = document.createElement("script")
@@ -581,9 +588,28 @@ $("refresh").onclick = () => {
     const picked = ensureSelected()
     renderAll()
     if (picked) persistSelection().catch(() => {})
-    setStatus(groups.length ? "列表已刷新" : "还是没读到路由组，稍后再点一次")
+    if (groups.length) {
+      groupRetries = 0
+      setStatus(note || "列表已刷新")
+    } else if (groupRetries > 0) {
+      groupRetries--
+      setTimeout(() => loadGroups(note), 900)
+    } else {
+      setStatus("还是没读到路由组，稍后再点一次")
+    }
+  }
+  s.onerror = () => {
+    if (groupRetries > 0) {
+      groupRetries--
+      setTimeout(() => loadGroups(note), 900)
+    }
   }
   document.head.append(s)
+}
+
+$("refresh").onclick = () => {
+  groupRetries = 3
+  loadGroups("列表已刷新")
 }
 
 window.magpie.ready.then(load)

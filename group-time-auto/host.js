@@ -97,7 +97,10 @@ function publishGroups(groups) {
   const js = "window.__MAGPIE_GROUPS__ = " + body + ";\n"
   try {
     fs.mkdirSync(PAGE, { recursive: true })
-    fs.writeFileSync(GROUPS_JS, js)
+    // 先写临时文件再改名：页面随时来读都不会读到写了一半的内容
+    const tmp = GROUPS_JS + ".tmp"
+    fs.writeFileSync(tmp, js)
+    fs.renameSync(tmp, GROUPS_JS)
     wroteGroups = body
   } catch (e) {
     log("写 groups.js 失败:", String(e?.message || e))

@@ -169,7 +169,8 @@ input[type="time"].ctl { min-width: 0; width: 108px; }
 
 .empty { color: var(--muted); font-size: 12px; margin: 6px 0 2px; }
 
-.card-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.card-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.card-foot .rbadge { margin-right: auto; }
 
 .rule-head {
   display: flex;
