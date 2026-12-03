@@ -5,7 +5,7 @@
 
 const $ = (id) => document.getElementById(id)
 const MARK = "group-time-auto"
-const BUILD = "v18"
+const BUILD = "v22"
 
 let groups = []
 let selected = ""
@@ -203,6 +203,12 @@ async function saveRuleSwitch(id, on) {
   return true
 }
 
+function sameOrderList(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
 // 保存后等后台真正切换完再更新：记下期望顺序，真实数据对上就报“已切换”
 let pendingExpect = null
 
@@ -237,8 +243,11 @@ async function saveCurrent(note) {
   setStatus(note || "已保存，到点自动生效")
   const sg = savedGroup(selected)
   const act = sg ? activeRule(sg.rules, new Date()) : null
-  expectOrder(act ? act.order : sg ? sg.defaultOrder : [])
-  quietSync([300, 700, 1200, 2000, 3500, 6000, 10000])
+  const want = act ? act.order : sg ? sg.defaultOrder : []
+  expectOrder(want)
+  const g0 = currentGroup()
+  if (g0 && !sameOrderList(want, g0.members)) setStatus("已保存，正在切换…")
+  quietSync([200, 400, 700, 1100, 1600, 2200, 3000, 4000, 5500, 7500])
 }
 
 // 规则右上角的小标签：有改动显示“未保存”，关掉的显示“未启用”
@@ -643,7 +652,7 @@ $("saveGroup").onclick = async () => {
   const note = act ? "已保存；现在「" + (act.name || "规则") + "」启用中，等它结束再按默认顺序" : "已保存，到点自动生效"
   await saveCurrent(note)
   renderAll()
-  setStatus(note)
+  setStatus(pendingExpect ? "已保存，正在切换…" : note)
 }
 
 $("add").onclick = () => {
@@ -672,15 +681,18 @@ function loadGroups(note, quiet) {
   s.src = "groups.js?v=" + Date.now()
   s.dataset.groups = "1"
   s.onload = () => {
+    const prevMembers = pendingExpect ? ((groups.find((g) => g.id === pendingExpect.gid) || {}).members || []).slice() : []
     const fresh = groupsFromScript()
     // 读到的列表是空的就保留现有的，别把页面冲空
     if (fresh.length) groups = fresh
     else if (!groups.length) groups = groupsFallback()
+    let matchedExpect = false
     if (pendingExpect) {
       const g0 = groups.find((x) => x.id === pendingExpect.gid)
-      if (g0 && pendingExpect.order.length === g0.members.length && pendingExpect.order.every((id, i) => id === g0.members[i])) {
+      // 成员真的变了就算切换完成（规则生效时期望顺序不一定等于默认顺序）
+      if (g0 && !sameOrderList(prevMembers, g0.members)) {
         pendingExpect = null
-        setStatus("已切换")
+        matchedExpect = true
       }
     }
     for (const [gid, d] of drafts) {
@@ -692,7 +704,8 @@ function loadGroups(note, quiet) {
     }
     const picked = ensureSelected()
     renderAll()
-    if (quiet) $("status").textContent = before
+    if (matchedExpect) setStatus("已切换")
+    else if (quiet) $("status").textContent = before
     if (picked) persistSelection().catch(() => {})
     if (groups.length) {
       groupRetries = 0

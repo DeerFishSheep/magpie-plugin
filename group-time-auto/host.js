@@ -38,6 +38,14 @@ function magpieBin() {
   return binPath
 }
 const CONFIG_DIR = process.env.MAGPIE_CONFIG_DIR || path.join(os.homedir(), ".config", "magpie")
+const LOG_FILE = "/tmp/group-time-auto.log"
+function trace(...parts) {
+  try {
+    fs.appendFileSync(LOG_FILE, new Date().toISOString() + " " + parts.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ") + "\n")
+  } catch {}
+}
+process.on("uncaughtException", (e) => trace("uncaught:", String((e && e.stack) || e)))
+trace("boot", process.platform)
 const PLUGINS_JSON = path.join(CONFIG_DIR, "plugins.json")
 const PROVIDERS_JSON = path.join(CONFIG_DIR, "providers.json")
 const MARK = "group-time-auto"
@@ -270,7 +278,7 @@ globalThis.__groupTimeOrderTimer = null
 setTimeout(() => {
   applyOnce()
   schedule()
-}, 1200)
+}, 300)
 
 // 配置一改就应用一次（页面保存后不用等到下一个边界）。
 // fs.watch 在部分环境下（服务器、改名写入）不可靠，所以再配一个 2 秒的
