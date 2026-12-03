@@ -5,7 +5,7 @@
 
 const $ = (id) => document.getElementById(id)
 const MARK = "group-time-auto"
-const BUILD = "v15"
+const BUILD = "v16"
 
 let groups = []
 let selected = ""
@@ -196,7 +196,7 @@ async function saveRuleSwitch(id, on) {
   if (!sr) return false
   sr.on = on
   await writeOptions()
-  quietSync([1000, 2500])
+  quietSync([800, 2000, 4000, 8000])
   return true
 }
 
@@ -217,7 +217,7 @@ async function saveCurrent(note) {
     }
   }
   setStatus(note || "已保存，到点自动生效")
-  quietSync([1200, 3000])
+  quietSync([800, 1600, 3000, 5000, 8000, 12000])
 }
 
 // 规则右上角的小标签：有改动显示“未保存”，关掉的显示“未启用”
@@ -703,7 +703,7 @@ setInterval(() => {
   const a = document.activeElement
   if (a && a.closest && a.closest(".rule-body")) return
   loadGroups("", true)
-}, 8000)
+}, 4000)
 
 // 从别的标签页切回来时也对一次
 document.addEventListener("visibilitychange", () => {

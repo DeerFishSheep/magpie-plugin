@@ -293,6 +293,8 @@ function applyOnce() {
         log("切换失败:", groupId, String(err.message || err), String(stderr || "").trim().slice(0, 300))
       } else {
         log("切换:", groupId, "→", rule ? "规则 " + (rule.name || rule.id || "") : "默认顺序", want.join(" → "))
+        // 改完立刻把新的组顺序写给页面，页面下一次静默刷新就能看到
+        publishGroups(groupsNow())
       }
     })
   } finally {
