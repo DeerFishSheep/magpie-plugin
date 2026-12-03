@@ -131,10 +131,18 @@ function groupsNow() {
 let wroteGroups = ""
 function publishGroups(groups) {
   const body = JSON.stringify({ savedAt: new Date().toISOString(), groups })
-  if (body === wroteGroups) return
   const js = "window.__MAGPIE_GROUPS__ = " + body + ";\n"
   try {
     fs.mkdirSync(PAGE, { recursive: true })
+    // 内容没变就不写：插件目录里任何写入都会被 magpie 当成插件改动，
+    // 触发宿主重启；每次启动都重写一次就会变成 重启→写→重启 的死循环。
+    try {
+      const cur = fs.readFileSync(GROUPS_JS, "utf8")
+      if (cur.replace(/"savedAt":"[^"]*"/, "") === js.replace(/"savedAt":"[^"]*"/, "")) {
+        wroteGroups = body
+        return
+      }
+    } catch {}
     // 先写临时文件再改名：页面随时来读都不会读到写了一半的内容
     const tmp = GROUPS_JS + ".tmp"
     fs.writeFileSync(tmp, js)
