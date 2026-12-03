@@ -5,7 +5,7 @@
 
 const $ = (id) => document.getElementById(id)
 const MARK = "group-time-auto"
-const BUILD = "v24"
+const BUILD = "v25"
 
 let groups = []
 let selected = ""
@@ -541,10 +541,14 @@ async function stopRule(id) {
   sr.on = false
   const d = draft().rules.find((x) => x.id === id)
   if (d) d.on = false
-  await persistSelection()
+  // 必须真的写进配置：只改页面状态的话，刷新后按时间段又会自动启用
+  await writeOptions()
+  const sg = savedGroup(selected)
+  expectOrder(sg ? sg.defaultOrder : [])
   renderAll()
   refreshBadges()
-  setStatus("已停止这条规则，按默认顺序走")
+  setStatus("已停止这条规则，按默认顺序走", "ok")
+  quietSync([300, 900, 1800, 3500])
 }
 
 // 时间走过边界时，不用重画整页，只更新“使用中”标记
