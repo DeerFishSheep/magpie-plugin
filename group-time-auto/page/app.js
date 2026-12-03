@@ -165,10 +165,8 @@ function renderOrders() {
   $("orderBadge").textContent = dirty ? "未保存" : ""
 }
 
-// 把当前组的编辑内容存进插件选项
-async function saveCurrent(note) {
-  if (!selected) return
-  savedByGroup[selected] = cleanGroup(draft())
+// 只把选项写回去；页面重载/宿主重算都靠配置变化触发
+async function writeOptions() {
   const body = {
     __id: MARK,
     groupId: selected,
@@ -178,19 +176,45 @@ async function saveCurrent(note) {
   if (stored && typeof stored === "object" && stored.byGroup) {
     savedByGroup = {}
     for (const [k, v] of Object.entries(stored.byGroup)) savedByGroup[k] = cleanGroup(v)
-    const d = drafts.get(selected)
-    if (d) {
-      const s = savedByGroup[selected]
-      if (s) {
-        d.defaultOrder = s.defaultOrder.slice()
-        d.rules = s.rules.map((r) => {
-          const prev = d.rules.find((x) => x.id === r.id)
-          return { ...cleanRule(r), _open: prev ? prev._open : false }
-        })
-      }
+  }
+}
+
+// 拨开关立刻生效：只改这一条规则的启用状态，不动其他还没保存的编辑
+async function saveRuleSwitch(id, on) {
+  const s = savedGroup(selected)
+  const sr = s && s.rules.find((r) => r.id === id)
+  if (!sr) return false
+  sr.on = on
+  await writeOptions()
+  return true
+}
+
+// 把当前组的编辑内容存进插件选项
+async function saveCurrent(note) {
+  if (!selected) return
+  savedByGroup[selected] = cleanGroup(draft())
+  await writeOptions()
+  const d = drafts.get(selected)
+  if (d) {
+    const s = savedByGroup[selected]
+    if (s) {
+      d.defaultOrder = s.defaultOrder.slice()
+      d.rules = s.rules.map((r) => {
+        const prev = d.rules.find((x) => x.id === r.id)
+        return { ...cleanRule(r), _open: prev ? prev._open : false }
+      })
     }
   }
   setStatus(note || "已保存，到点自动生效")
+}
+
+// 规则右上角的小标签：有改动显示“未保存”，关掉的显示“未启用”
+function ruleBadge(rule) {
+  const dirty = ruleJSON(rule) !== savedRuleJSON(rule)
+  if (dirty) return ["未保存", "rbadge"]
+  const s = savedRuleOf(rule.id)
+  if (s && s.on === false) return ["未启用", "rbadge off"]
+  return ["", "rbadge"]
 }
 
 function renderRuleOrder(box, rule) {
@@ -256,10 +280,13 @@ function savedRuleJSON(rule) {
 function markRule(rule) {
   const card = document.querySelector('.rule[data-id="' + rule.id + '"]')
   if (!card) return
-  const dirty = ruleJSON(rule) !== savedRuleJSON(rule)
-  card.classList.toggle("dirty", dirty)
+  const [text, cls] = ruleBadge(rule)
+  card.classList.toggle("dirty", text === "未保存")
   const badge = card.querySelector(".rbadge")
-  if (badge) badge.textContent = dirty ? "未保存" : ""
+  if (badge) {
+    badge.textContent = text
+    badge.className = cls
+  }
 }
 
 function renderRules() {
@@ -277,7 +304,8 @@ function renderRules() {
     const title = el("span", "rtitle", rule.name || "未命名规则")
     const time = el("span", "rtime", timeText(rule))
     const flow = el("span", "rflow", (rule.order || []).map(short).join(" → "))
-    const badge = el("span", "rbadge", dirty ? "未保存" : "")
+    const [badgeText, badgeCls] = ruleBadge(rule)
+    const badge = el("span", badgeCls, badgeText)
     const activeBadge = el("span", "ractive", "启用中")
     activeBadge.style.display = active ? "" : "none"
     const stop = el("button", "mini rstop", "停止")
@@ -291,9 +319,19 @@ function renderRules() {
     const cb = document.createElement("input")
     cb.type = "checkbox"
     cb.checked = rule.on !== false
-    cb.onchange = () => {
+    cb.onchange = async () => {
       rule.on = cb.checked
+      const saved = savedRuleOf(rule.id)
+      if (!saved) {
+        markRule(rule)
+        setStatus("这条规则还没保存过，点保存后才生效")
+        return
+      }
+      const name = saved.name || "规则"
+      await saveRuleSwitch(rule.id, cb.checked)
       markRule(rule)
+      refreshBadges()
+      setStatus(cb.checked ? "已启用「" + name + "」" : "已关闭「" + name + "」，现在按默认顺序走")
     }
     const track = el("span", "track")
     track.append(el("span", "dot"))

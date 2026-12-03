@@ -185,6 +185,7 @@ input[type="time"].ctl { min-width: 0; width: 108px; }
 .rtime { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
 .rflow { flex: 1; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rbadge { flex: 0 0 auto; color: #d08a00; font-size: 12px; }
+.rbadge.off { color: var(--muted); }
 .ractive {
   flex: 0 0 auto;
   display: inline-flex;
