@@ -240,6 +240,27 @@ setTimeout(() => {
   schedule()
 }, 1200)
 
+// 配置一改就立刻应用一次（页面保存后不用等到下一个边界）。
+// 服务器上的宿主不会因为选项变化而重启，所以不能只靠加载时那一次。
+try {
+  if (globalThis.__groupTimeOrderWatcher) {
+    try {
+      globalThis.__groupTimeOrderWatcher.close()
+    } catch {}
+  }
+  const watcher = fs.watch(PLUGINS_JSON, { persistent: false }, () => {
+    clearTimeout(globalThis.__groupTimeOrderWatchTimer)
+    globalThis.__groupTimeOrderWatchTimer = setTimeout(() => {
+      applyOnce()
+      schedule()
+    }, 500)
+  })
+  watcher.on?.("error", () => {})
+  globalThis.__groupTimeOrderWatcher = watcher
+} catch (e) {
+  log("监听配置失败:", String(e?.message || e))
+}
+
 export default async function groupTimeOrder() {
   return {}
 }

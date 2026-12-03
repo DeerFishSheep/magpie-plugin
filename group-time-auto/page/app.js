@@ -441,24 +441,39 @@ async function load() {
     savedByGroup[opts.groupId] = cleanGroup(opts)
   }
   selected = typeof opts.groupId === "string" ? opts.groupId : ""
-  if (selected && !groups.some((g) => g.id === selected)) selected = ""
-  if (!selected && groups.length === 1) selected = groups[0].id
   drafts = new Map()
+  if (selected && groups.some((g) => g.id === selected)) ensureDraft(selected)
+  ensureSelected()
   ensureDraft(selected)
   renderAll()
+  // 组列表还没生成好（刚装好、后台刚写）时，过一会儿自动再试一次
+  if (!groups.length) setTimeout(() => $("refresh").click(), 800)
 }
 
-$("group").onchange = async () => {
-  selected = $("group").value
-  ensureDraft(selected)
-  renderAll()
-  // 选哪个组是要记住的；只写选择，不带各组的规则草稿
+// 组列表为空或选中的组不在了：只剩一个组时自动选上
+function ensureSelected() {
+  if (!groups.length) return false
+  if (selected && groups.some((g) => g.id === selected)) return false
+  selected = groups.length === 1 ? groups[0].id : ""
+  if (selected) ensureDraft(selected)
+  return !!selected
+}
+
+// 选哪个组要记住；只写选择，不带各组的规则草稿
+async function persistSelection() {
   const body = {
     __id: MARK,
     groupId: selected,
     byGroup: Object.fromEntries(Object.entries(savedByGroup).map(([k, v]) => [k, cleanGroup(v)])),
   }
   await window.magpie.options.set(body)
+}
+
+$("group").onchange = async () => {
+  selected = $("group").value
+  ensureDraft(selected)
+  renderAll()
+  await persistSelection()
   setStatus(selected ? "已切到这个组" : "")
 }
 
@@ -509,8 +524,10 @@ $("refresh").onclick = () => {
         for (const r of d.rules) r.order = fitOrder(r.order, g.members)
       }
     }
+    const picked = ensureSelected()
     renderAll()
-    setStatus(groups.length ? "列表已刷新" : "还是没读到路由组")
+    if (picked) persistSelection().catch(() => {})
+    setStatus(groups.length ? "列表已刷新" : "还是没读到路由组，稍后再点一次")
   }
   document.head.append(s)
 }
