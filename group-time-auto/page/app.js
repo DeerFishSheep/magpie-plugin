@@ -268,7 +268,8 @@ function renderRules() {
   const d = draft()
   for (const rule of d.rules) {
     const dirty = ruleJSON(rule) !== savedRuleJSON(rule)
-    const card = el("div", "rule" + (rule._open ? " open" : "") + (dirty ? " dirty" : ""))
+    const active = savedActive(rule.id)
+    const card = el("div", "rule" + (rule._open ? " open" : "") + (dirty ? " dirty" : "") + (active ? " active" : ""))
     card.dataset.id = rule.id
 
     const head = el("div", "rule-head")
@@ -277,6 +278,15 @@ function renderRules() {
     const time = el("span", "rtime", timeText(rule))
     const flow = el("span", "rflow", (rule.order || []).map(short).join(" → "))
     const badge = el("span", "rbadge", dirty ? "未保存" : "")
+    const activeBadge = el("span", "ractive", "启用中")
+    activeBadge.style.display = active ? "" : "none"
+    const stop = el("button", "mini rstop", "停止")
+    stop.title = "手动停用这条正在启用的规则，组会回到默认顺序"
+    stop.style.display = active ? "" : "none"
+    stop.onclick = (e) => {
+      e.stopPropagation()
+      stopRule(rule.id)
+    }
     const sw = el("label", "switch")
     const cb = document.createElement("input")
     cb.type = "checkbox"
@@ -289,7 +299,7 @@ function renderRules() {
     track.append(el("span", "dot"))
     sw.append(cb, track)
     sw.onclick = (e) => e.stopPropagation()
-    head.append(caret, title, time, flow, badge, sw)
+    head.append(caret, title, time, flow, badge, activeBadge, stop, sw)
     head.onclick = () => {
       rule._open = !rule._open
       card.classList.toggle("open", rule._open)
@@ -415,6 +425,46 @@ function activeRule(rules, now) {
   return null
 }
 
+function savedRuleOf(id) {
+  const s = savedGroup(selected)
+  return (s && s.rules.find((x) => x.id === id)) || null
+}
+
+// 以「已保存」的规则为准：正在时间窗内、且是启用状态
+function savedActive(id) {
+  const r = savedRuleOf(id)
+  return !!(r && r.on !== false && activeRule([r], new Date()))
+}
+
+// 手动停止一条正在启用的规则：关掉它并立刻让默认顺序生效
+async function stopRule(id) {
+  const sr = savedRuleOf(id)
+  if (!sr) return
+  sr.on = false
+  const d = draft().rules.find((x) => x.id === id)
+  if (d) d.on = false
+  await persistSelection()
+  renderAll()
+  refreshBadges()
+  setStatus("已停止这条规则，按默认顺序走")
+}
+
+// 时间走过边界时，不用重画整页，只更新“启用中”标记
+function refreshBadges() {
+  for (const card of document.querySelectorAll(".rule")) {
+    const on = savedActive(card.dataset.id)
+    card.classList.toggle("active", on)
+    const b = card.querySelector(".ractive")
+    if (b) b.style.display = on ? "" : "none"
+    const s = card.querySelector(".rstop")
+    if (s) s.style.display = on ? "" : "none"
+  }
+}
+
+setInterval(() => {
+  if (!document.hidden) refreshBadges()
+}, 30000)
+
 function refreshNow() {
   const g = currentGroup()
   if (!g) return setStatus("")
@@ -489,8 +539,12 @@ $("saveGroup").onclick = async () => {
   const g = currentGroup()
   const d = draft()
   if (g && !d.defaultOrder.length) d.defaultOrder = g.members.slice()
-  await saveCurrent("已保存，到点自动生效")
+  const s = savedGroup(selected)
+  const act = s ? activeRule(s.rules, new Date()) : null
+  const note = act ? "已保存；现在「" + (act.name || "规则") + "」启用中，等它结束再按默认顺序" : "已保存，到点自动生效"
+  await saveCurrent(note)
   renderAll()
+  setStatus(note)
 }
 
 $("add").onclick = () => {

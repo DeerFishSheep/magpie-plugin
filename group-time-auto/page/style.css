@@ -184,6 +184,20 @@ input[type="time"].ctl { min-width: 0; width: 108px; }
 .rtime { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
 .rflow { flex: 1; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rbadge { flex: 0 0 auto; color: #d08a00; font-size: 12px; }
+.ractive {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #1a9c53;
+  background: rgba(26, 156, 83, .12);
+  border: 1px solid rgba(26, 156, 83, .35);
+}
+.rstop { flex: 0 0 auto; color: #1a9c53; border-color: rgba(26, 156, 83, .45); }
+.rule.active { border-color: rgba(26, 156, 83, .45); }
 .rule.open .rule-head { }
 .rule-body { display: none; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
 .rule.open .rule-body { display: block; }
