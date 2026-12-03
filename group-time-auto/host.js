@@ -259,9 +259,19 @@ setTimeout(() => {
   schedule()
 }, 1200)
 
-// 配置一改就立刻应用一次（页面保存后不用等到下一个边界）。
-// magpie 可能用“写临时文件再改名”的方式保存，监听文件本身会失效，
-// 所以监听整个配置目录；目录也监听不了时退回监听文件。
+// 配置一改就应用一次（页面保存后不用等到下一个边界）。
+// fs.watch 在部分环境下（服务器、改名写入）不可靠，所以再配一个 2 秒的
+// mtime 对比：只 stat 一个文件，成本可以忽略。
+let lastConfigStamp = 0
+function configStamp() {
+  try {
+    return fs.statSync(PLUGINS_JSON).mtimeMs || 0
+  } catch {
+    return 0
+  }
+}
+lastConfigStamp = configStamp()
+
 try {
   if (globalThis.__groupTimeOrderWatcher) {
     try {
@@ -288,6 +298,16 @@ try {
 } catch (e) {
   log("监听配置失败:", String(e?.message || e))
 }
+
+if (globalThis.__groupTimeOrderStampTimer) clearInterval(globalThis.__groupTimeOrderStampTimer)
+globalThis.__groupTimeOrderStampTimer = setInterval(() => {
+  const t = configStamp()
+  if (t && t !== lastConfigStamp) {
+    lastConfigStamp = t
+    applyOnce()
+    schedule()
+  }
+}, 2000)
 
 export default async function groupTimeOrder() {
   return {}
