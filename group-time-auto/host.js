@@ -38,44 +38,6 @@ function magpieBin() {
   return binPath
 }
 const CONFIG_DIR = process.env.MAGPIE_CONFIG_DIR || path.join(os.homedir(), ".config", "magpie")
-const PLUGIN_ID = "group-time-auto"
-const BOOTED_AT = Date.now()
-// 出问题时能直接看这个文件：模块什么时候被加载、有没有报错
-const LOG_FILE = "/tmp/group-time-auto.log"
-function trace(...parts) {
-  try {
-    fs.appendFileSync(LOG_FILE, new Date().toISOString() + " " + parts.map((p) => (typeof p === "string" ? p : JSON.stringify(p))).join(" ") + "\n")
-  } catch {}
-}
-process.on("uncaughtException", (e) => trace("uncaught:", String(e && e.stack || e)))
-process.on("unhandledRejection", (e) => trace("unhandled:", String(e && e.stack || e)))
-trace("boot", process.platform, process.argv.slice(0, 3).join(" "))
-
-// 服务器上保存选项不会像 Mac 那样自动重启插件宿主：
-// 这里自己来——起一个脱离父进程的小脚本，1 秒后 off/on 本插件。
-// 只重启这一个插件，magpie 网关和其他插件照常跑。
-function restartSelf() {
-  if (process.platform === "darwin") return
-  if (globalThis.__groupTimeOrderRestarting) return
-  // 刚起来就别再重启了，直接按新配置应用，避免“重启→重载→再写→再重启”的打转
-  if (Date.now() - BOOTED_AT < 15000) {
-    applyOnce()
-    schedule()
-    return
-  }
-  globalThis.__groupTimeOrderRestarting = true
-  const bin = magpieBin()
-  const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'"
-  const cmd = "sleep 1; " + q(bin) + " plugin off " + PLUGIN_ID + " >/dev/null 2>&1; " + q(bin) + " plugin on " + PLUGIN_ID + " >/dev/null 2>&1"
-  try {
-    const child = spawn("/bin/sh", ["-c", cmd], { detached: true, stdio: "ignore" })
-    child.unref()
-    log("配置变了，重启插件", PLUGIN_ID)
-  } catch (e) {
-    globalThis.__groupTimeOrderRestarting = false
-    log("重启插件失败:", String(e?.message || e))
-  }
-}
 const PLUGINS_JSON = path.join(CONFIG_DIR, "plugins.json")
 const PROVIDERS_JSON = path.join(CONFIG_DIR, "providers.json")
 const MARK = "group-time-auto"
@@ -332,11 +294,13 @@ try {
   const bounce = () => {
     clearTimeout(globalThis.__groupTimeOrderWatchTimer)
     globalThis.__groupTimeOrderWatchTimer = setTimeout(() => {
-      if (process.platform === "darwin") {
+      // 配置一改：就地重算（不重启，省掉一两秒），500ms 查一次
+  if (process.platform === "darwin") {
         applyOnce()
         schedule()
       } else {
-        restartSelf()
+        applyOnce()
+        schedule()
       }
     }, 500)
   }
@@ -359,14 +323,10 @@ globalThis.__groupTimeOrderStampTimer = setInterval(() => {
   const t = configStamp()
   if (t && t !== lastConfigStamp) {
     lastConfigStamp = t
-    if (process.platform === "darwin") {
-      applyOnce()
-      schedule()
-    } else {
-      restartSelf()
-    }
+    applyOnce()
+    schedule()
   }
-}, 2000)
+}, 500)
 
 export default async function groupTimeOrder() {
   return {}
