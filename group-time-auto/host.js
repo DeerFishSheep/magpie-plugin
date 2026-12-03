@@ -39,6 +39,7 @@ function magpieBin() {
 }
 const CONFIG_DIR = process.env.MAGPIE_CONFIG_DIR || path.join(os.homedir(), ".config", "magpie")
 const PLUGIN_ID = "group-time-auto"
+const BOOTED_AT = Date.now()
 
 // 服务器上保存选项不会像 Mac 那样自动重启插件宿主：
 // 这里自己来——起一个脱离父进程的小脚本，1 秒后 off/on 本插件。
@@ -46,6 +47,12 @@ const PLUGIN_ID = "group-time-auto"
 function restartSelf() {
   if (process.platform === "darwin") return
   if (globalThis.__groupTimeOrderRestarting) return
+  // 刚起来就别再重启了，直接按新配置应用，避免“重启→重载→再写→再重启”的打转
+  if (Date.now() - BOOTED_AT < 15000) {
+    applyOnce()
+    schedule()
+    return
+  }
   globalThis.__groupTimeOrderRestarting = true
   const bin = magpieBin()
   const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'"

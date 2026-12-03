@@ -9,6 +9,8 @@ const BUILD = "v14"
 
 let groups = []
 let selected = ""
+let persistedGroupId = "" // 已经写进配置的组，避免重复写
+let optsReady = false // 选项真的读到了（宿主重启时可能读到空）
 let savedByGroup = {} // gid → { defaultOrder, rules }（已保存的）
 let drafts = new Map() // gid → { defaultOrder, rules, rules[]._open }（界面上正在编辑的）
 
@@ -189,6 +191,8 @@ async function writeOptions() {
     savedByGroup = {}
     for (const [k, v] of Object.entries(stored.byGroup)) savedByGroup[k] = cleanGroup(v)
   }
+  persistedGroupId = selected
+  optsReady = true
 }
 
 // 拨开关立刻生效：只改这一条规则的启用状态，不动其他还没保存的编辑
@@ -544,6 +548,8 @@ async function load() {
     }
   }
   opts = opts || {}
+  optsReady = !!(opts && Object.keys(opts).length)
+  persistedGroupId = typeof opts.groupId === "string" ? opts.groupId : ""
   savedByGroup = {}
   if (opts.byGroup && typeof opts.byGroup === "object") {
     for (const [k, v] of Object.entries(opts.byGroup)) savedByGroup[k] = cleanGroup(v)
@@ -576,20 +582,26 @@ function ensureSelected() {
 }
 
 // 选哪个组要记住；只写选择，不带各组的规则草稿
-async function persistSelection() {
+// 只在选择真的变了才写：否则页面每次加载都会写一次，服务器那边
+// 会因此重启插件、重载页面，来回循环，下拉就在“已选”和空之间跳。
+async function persistSelection(force) {
+  if (!selected) return
+  if (!force && (!optsReady || selected === persistedGroupId)) return
   const body = {
     __id: MARK,
     groupId: selected,
     byGroup: Object.fromEntries(Object.entries(savedByGroup).map(([k, v]) => [k, cleanGroup(v)])),
   }
   await window.magpie.options.set(body)
+  persistedGroupId = selected
+  optsReady = true
 }
 
 $("group").onchange = async () => {
   selected = $("group").value
   ensureDraft(selected)
   renderAll()
-  await persistSelection()
+  await persistSelection(true)
   setStatus(selected ? "已切到这个组" : "")
 }
 
