@@ -5,12 +5,13 @@
 
 const $ = (id) => document.getElementById(id)
 const MARK = "group-time-auto"
-const BUILD = "v16"
+const BUILD = "v17"
 
 let groups = []
 let selected = ""
 let persistedGroupId = "" // 已经写进配置的组，避免重复写
 let optsReady = false // 选项真的读到了（宿主重启时可能读到空）
+let optimistic = null // 刚保存、还没等到后台落实的顺序：先直接显示出来
 let savedByGroup = {} // gid → { defaultOrder, rules }（已保存的）
 let drafts = new Map() // gid → { defaultOrder, rules, rules[]._open }（界面上正在编辑的）
 
@@ -140,7 +141,8 @@ async function pickGroup(id) {
 
 function renderOrders() {
   const g = currentGroup()
-  chips($("current"), g ? g.members : [], g ? "没有成员" : "先选路由组")
+  const shown = optimistic && optimistic.gid === selected ? optimistic.order : g ? g.members : []
+  chips($("current"), shown, g ? "没有成员" : "先选路由组")
   const box = $("order")
   box.innerHTML = ""
   if (!g) {
@@ -196,8 +198,31 @@ async function saveRuleSwitch(id, on) {
   if (!sr) return false
   sr.on = on
   await writeOptions()
+  const sg = savedGroup(selected)
+  const act = sg ? activeRule(sg.rules, new Date()) : null
+  setOptimistic(act ? act.order : sg ? sg.defaultOrder : [])
+  renderOrders()
   quietSync([800, 2000, 4000, 8000])
   return true
+}
+
+function sameOrder(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+// 刚保存的顺序先直接显示，等后台落实后由真实数据接上
+function setOptimistic(order) {
+  optimistic = Array.isArray(order) && order.length ? { gid: selected, order: order.slice(), at: Date.now() } : null
+  if (optimistic) {
+    setTimeout(() => {
+      if (optimistic && Date.now() - optimistic.at >= 14000) {
+        optimistic = null
+        renderOrders()
+      }
+    }, 15000)
+  }
 }
 
 // 把当前组的编辑内容存进插件选项
@@ -217,6 +242,9 @@ async function saveCurrent(note) {
     }
   }
   setStatus(note || "已保存，到点自动生效")
+  const sg = savedGroup(selected)
+  const act = sg ? activeRule(sg.rules, new Date()) : null
+  setOptimistic(act ? act.order : sg ? sg.defaultOrder : [])
   quietSync([800, 1600, 3000, 5000, 8000, 12000])
 }
 
@@ -655,6 +683,10 @@ function loadGroups(note, quiet) {
     // 读到的列表是空的就保留现有的，别把页面冲空
     if (fresh.length) groups = fresh
     else if (!groups.length) groups = groupsFallback()
+    if (optimistic) {
+      const g0 = groups.find((x) => x.id === optimistic.gid)
+      if (!g0 || sameOrder(g0.members, optimistic.order)) optimistic = null
+    }
     for (const [gid, d] of drafts) {
       const g = groups.find((x) => x.id === gid)
       if (g) {
