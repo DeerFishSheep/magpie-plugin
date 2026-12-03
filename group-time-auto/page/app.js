@@ -5,7 +5,7 @@
 
 const $ = (id) => document.getElementById(id)
 const MARK = "group-time-auto"
-const BUILD = "v14"
+const BUILD = "v15"
 
 let groups = []
 let selected = ""
@@ -105,43 +105,37 @@ function el(tag, cls, text) {
 }
 
 function renderGroups() {
-  const sel = $("group")
-  // 列表暂时读不到时保持原样，别把已选好的组冲成空
-  if (!groups.length && sel.options.length > 1) return
-  if (!groups.length && sel.options.length === 1 && sel.options[0].value === selected) return
-  sel.innerHTML = ""
+  const box = $("group")
+  // 列表暂时读不到时保留现有按钮，别把已选好的组冲掉
+  if (!groups.length && box.childElementCount) return
+  box.innerHTML = ""
   if (!groups.length) {
-    const o = document.createElement("option")
-    o.value = ""
-    o.textContent = "没有读到路由组，点右上角刷新列表"
-    sel.append(o)
-    sel.disabled = true
+    box.append(el("span", "none", "没读到路由组"))
+    $("sub").textContent = ""
     return
   }
-  sel.disabled = false
-  const blank = document.createElement("option")
-  blank.value = ""
-  blank.textContent = "选一个路由组"
-  sel.append(blank)
   for (const g of groups) {
-    const o = document.createElement("option")
-    o.value = g.id
-    o.textContent = g.name + "（" + g.id + "）"
-    sel.append(o)
-  }
-  sel.value = selected || ""
-  // 列表一时对不上（宿主重启、文件刚换）也不让下拉变空
-  if (selected && sel.value !== selected) {
-    const o = document.createElement("option")
-    o.value = selected
-    o.textContent = selected
-    sel.append(o)
-    sel.value = selected
+    const b = document.createElement("button")
+    b.type = "button"
+    b.className = "chip gchip" + (g.id === selected ? " sel" : "")
+    b.textContent = g.name && g.name !== g.id ? g.name : g.id
+    b.title = g.id
+    b.onclick = () => pickGroup(g.id)
+    box.append(b)
   }
   const g = currentGroup()
   $("sub").textContent = g && g.routing && g.routing !== "order"
     ? "这个组现在不是「按顺序」路由，换顺序不会生效。"
     : ""
+}
+
+async function pickGroup(id) {
+  if (!id || id === selected) return
+  selected = id
+  ensureDraft(selected)
+  renderAll()
+  await persistSelection(true)
+  setStatus("已切到这个组")
 }
 
 function renderOrders() {
@@ -609,13 +603,7 @@ async function persistSelection(force) {
   optsReady = true
 }
 
-$("group").onchange = async () => {
-  selected = $("group").value
-  ensureDraft(selected)
-  renderAll()
-  await persistSelection(true)
-  setStatus(selected ? "已切到这个组" : "")
-}
+// 切组由 renderGroups 里的按钮负责（pickGroup），这里不用再监听下拉
 
 $("recapture").onclick = () => {
   const g = currentGroup()

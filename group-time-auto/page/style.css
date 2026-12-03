@@ -90,6 +90,17 @@ select.ctl { min-width: 260px; }
 input[type="time"].ctl { min-width: 0; width: 108px; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.gchip {
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.gchip.sel {
+  border-color: #2f6bff;
+  color: #2f6bff;
+  background: rgba(47, 107, 255, .08);
+}
 .chip {
   display: inline-flex;
   align-items: center;
