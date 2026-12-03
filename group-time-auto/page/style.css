@@ -33,7 +33,10 @@ h1 { margin: 0; font-size: 17px; font-weight: 600; }
 .head-side { display: flex; align-items: center; gap: 12px; }
 .head-status { display: flex; align-items: center; gap: 10px; min-height: 17px; line-height: 17px; }
 .dirty { color: #d08a00; font-size: 12px; }
-.status { color: var(--muted); font-size: 12px; }
+.status { color: var(--accent, #2f6bff); font-size: 12px; }
+.status.busy { color: #d08a00; }
+.status.ok { color: #1a9c53; }
+.status.err { color: #d33a3a; }
 .head-buttons { display: flex; gap: 8px; }
 
 button {
@@ -172,6 +175,8 @@ input[type="time"].ctl { min-width: 0; width: 108px; }
 .switch input:checked + .track { background: var(--accent); border-color: var(--accent); }
 .switch input:checked + .track .dot { transform: translateX(14px); background: #fff; opacity: 1; }
 .switch-label { font-size: 12px; color: var(--muted); }
+.switch.cooling { cursor: default; }
+.switch.cooling .track { opacity: .4; }
 
 .olist { display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .oline { display: flex; align-items: center; gap: 8px; min-height: 28px; }
@@ -183,6 +188,7 @@ input[type="time"].ctl { min-width: 0; width: 108px; }
 .card-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .card-foot .rbadge { margin-right: auto; }
 .build { color: var(--muted); font-size: 11px; }
+.title-row { display: flex; align-items: baseline; gap: 8px; }
 
 .rule-head {
   display: flex;

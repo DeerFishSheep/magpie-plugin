@@ -5,7 +5,7 @@
 
 const $ = (id) => document.getElementById(id)
 const MARK = "group-time-auto"
-const BUILD = "v22"
+const BUILD = "v24"
 
 let groups = []
 let selected = ""
@@ -45,8 +45,10 @@ function cleanGroup(g) {
   }
 }
 
-function setStatus(text) {
-  $("status").textContent = text || ""
+function setStatus(text, tone) {
+  const el = $("status")
+  el.textContent = text || ""
+  el.className = "status" + (tone ? " " + tone : "")
 }
 
 function currentGroup() {
@@ -173,6 +175,13 @@ function renderOrders() {
   $("orderBadge").textContent = dirty ? "未保存" : ""
 }
 
+// magpie 限制页面每秒最多写一次选项：写完后冷却一下再允许操作
+let lastOptionsWrite = 0
+function cool(ms) {
+  const wait = Math.max(0, (ms || 1100) - (Date.now() - lastOptionsWrite))
+  return wait ? new Promise((r) => setTimeout(r, wait)) : Promise.resolve()
+}
+
 // 只把选项写回去；页面重载/宿主重算都靠配置变化触发
 async function writeOptions() {
   const body = {
@@ -181,6 +190,7 @@ async function writeOptions() {
     byGroup: Object.fromEntries(Object.entries(savedByGroup).map(([k, v]) => [k, cleanGroup(v)])),
   }
   const stored = await window.magpie.options.set(body)
+  lastOptionsWrite = Date.now()
   if (stored && typeof stored === "object" && stored.byGroup) {
     savedByGroup = {}
     for (const [k, v] of Object.entries(stored.byGroup)) savedByGroup[k] = cleanGroup(v)
@@ -218,7 +228,7 @@ function expectOrder(order) {
     setTimeout(() => {
       if (pendingExpect && Date.now() - pendingExpect.at >= 15000) {
         pendingExpect = null
-        setStatus("没切换成功：后台可能没在跑，看看 magpie 的插件日志")
+        setStatus("没切换成功：后台可能没在跑，看看 magpie 的插件日志", "err")
       }
     }, 15500)
   }
@@ -246,7 +256,7 @@ async function saveCurrent(note) {
   const want = act ? act.order : sg ? sg.defaultOrder : []
   expectOrder(want)
   const g0 = currentGroup()
-  if (g0 && !sameOrderList(want, g0.members)) setStatus("已保存，正在切换…")
+  if (g0 && !sameOrderList(want, g0.members)) setStatus("已保存，正在切换…", "busy")
   quietSync([200, 400, 700, 1100, 1600, 2200, 3000, 4000, 5500, 7500])
 }
 
@@ -348,7 +358,7 @@ function renderRules() {
     const flow = el("span", "rflow", (rule.order || []).map(short).join(" → "))
     const [badgeText, badgeCls] = ruleBadge(rule)
     const badge = el("span", badgeCls, badgeText)
-    const activeBadge = el("span", "ractive", "启用中")
+    const activeBadge = el("span", "ractive", "使用中")
     activeBadge.style.display = active ? "" : "none"
     const stop = el("button", "mini rstop", "停止")
     stop.title = "手动停用这条正在启用的规则，组会回到默认顺序"
@@ -370,10 +380,18 @@ function renderRules() {
         return
       }
       const name = saved.name || "规则"
-      await saveRuleSwitch(rule.id, cb.checked)
-      markRule(rule)
-      refreshBadges()
-      setStatus(cb.checked ? "已启用「" + name + "」" : "已关闭「" + name + "」，现在按默认顺序走")
+      cb.disabled = true
+      sw.classList.add("cooling")
+      try {
+        await saveRuleSwitch(rule.id, cb.checked)
+        markRule(rule)
+        refreshBadges()
+        setStatus(cb.checked ? "已启用「" + name + "」" : "已关闭「" + name + "」，现在按默认顺序走")
+      } finally {
+        await cool(1100)
+        cb.disabled = false
+        sw.classList.remove("cooling")
+      }
     }
     const track = el("span", "track")
     track.append(el("span", "dot"))
@@ -529,7 +547,7 @@ async function stopRule(id) {
   setStatus("已停止这条规则，按默认顺序走")
 }
 
-// 时间走过边界时，不用重画整页，只更新“启用中”标记
+// 时间走过边界时，不用重画整页，只更新“使用中”标记
 function refreshBadges() {
   for (const card of document.querySelectorAll(".rule")) {
     const on = savedActive(card.dataset.id)
@@ -629,6 +647,7 @@ async function persistSelection(force) {
     byGroup: Object.fromEntries(Object.entries(savedByGroup).map(([k, v]) => [k, cleanGroup(v)])),
   }
   await window.magpie.options.set(body)
+  lastOptionsWrite = Date.now()
   persistedGroupId = selected
   optsReady = true
 }
@@ -649,10 +668,17 @@ $("saveGroup").onclick = async () => {
   if (g && !d.defaultOrder.length) d.defaultOrder = g.members.slice()
   const s = savedGroup(selected)
   const act = s ? activeRule(s.rules, new Date()) : null
-  const note = act ? "已保存；现在「" + (act.name || "规则") + "」启用中，等它结束再按默认顺序" : "已保存，到点自动生效"
-  await saveCurrent(note)
-  renderAll()
-  setStatus(pendingExpect ? "已保存，正在切换…" : note)
+  const note = act ? "已保存；现在「" + (act.name || "规则") + "」使用中，等它结束再按默认顺序" : "已保存，到点自动生效"
+  const btn = $("saveGroup")
+  btn.disabled = true
+  try {
+    await saveCurrent(note)
+    renderAll()
+    setStatus(pendingExpect ? "已保存，正在切换…" : note, pendingExpect ? "busy" : "ok")
+    await cool(1100)
+  } finally {
+    btn.disabled = false
+  }
 }
 
 $("add").onclick = () => {
@@ -704,7 +730,7 @@ function loadGroups(note, quiet) {
     }
     const picked = ensureSelected()
     renderAll()
-    if (matchedExpect) setStatus("已切换")
+    if (matchedExpect) setStatus("已切换", "ok")
     else if (quiet) $("status").textContent = before
     if (picked) persistSelection().catch(() => {})
     if (groups.length) {
