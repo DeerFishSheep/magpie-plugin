@@ -124,6 +124,14 @@ function renderGroups() {
     sel.append(o)
   }
   sel.value = selected || ""
+  // 列表一时对不上（宿主重启、文件刚换）也不让下拉变空
+  if (selected && sel.value !== selected) {
+    const o = document.createElement("option")
+    o.value = selected
+    o.textContent = selected
+    sel.append(o)
+    sel.value = selected
+  }
   const g = currentGroup()
   $("sub").textContent = g && g.routing && g.routing !== "order"
     ? "这个组现在不是「按顺序」路由，换顺序不会生效。"
@@ -186,6 +194,7 @@ async function saveRuleSwitch(id, on) {
   if (!sr) return false
   sr.on = on
   await writeOptions()
+  quietSync([1000, 2500])
   return true
 }
 
@@ -206,6 +215,7 @@ async function saveCurrent(note) {
     }
   }
   setStatus(note || "已保存，到点自动生效")
+  quietSync([1200, 3000])
 }
 
 // 规则右上角的小标签：有改动显示“未保存”，关掉的显示“未启用”
@@ -608,9 +618,10 @@ $("add").onclick = () => {
 
 let groupRetries = 0
 
-function loadGroups(note) {
+function loadGroups(note, quiet) {
   const old = document.querySelector("script[data-groups]")
   if (old) old.remove()
+  const before = $("status").textContent
   const s = document.createElement("script")
   s.src = "groups.js?v=" + Date.now()
   s.dataset.groups = "1"
@@ -625,25 +636,46 @@ function loadGroups(note) {
     }
     const picked = ensureSelected()
     renderAll()
+    if (quiet) $("status").textContent = before
     if (picked) persistSelection().catch(() => {})
     if (groups.length) {
       groupRetries = 0
-      setStatus(note || "列表已刷新")
+      if (!quiet) setStatus(note || "列表已刷新")
     } else if (groupRetries > 0) {
       groupRetries--
-      setTimeout(() => loadGroups(note), 900)
-    } else {
+      setTimeout(() => loadGroups(note, quiet), 900)
+    } else if (!quiet) {
       setStatus("还是没读到路由组，稍后再点一次")
     }
   }
   s.onerror = () => {
     if (groupRetries > 0) {
       groupRetries--
-      setTimeout(() => loadGroups(note), 900)
+      setTimeout(() => loadGroups(note, quiet), 900)
     }
   }
   document.head.append(s)
 }
+
+// 保存后隔几个点自动重读组列表，让“当前顺序”自己更新
+// 正在输入时不打断（不重画正在编辑的规则）
+function quietSync(delays) {
+  for (const d of delays) {
+    setTimeout(() => {
+      const a = document.activeElement
+      if (a && a.closest && a.closest(".rule-body")) return
+      loadGroups("", true)
+    }, d)
+  }
+}
+
+// 页面开着时偶尔对一下盘，别人在别处改组也能看到
+setInterval(() => {
+  if (document.hidden) return
+  const a = document.activeElement
+  if (a && a.closest && a.closest(".rule-body")) return
+  loadGroups("", true)
+}, 8000)
 
 $("refresh").onclick = () => {
   groupRetries = 3
