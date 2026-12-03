@@ -171,6 +171,7 @@ input[type="time"].ctl { min-width: 0; width: 108px; }
 
 .card-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .card-foot .rbadge { margin-right: auto; }
+.build { color: var(--muted); font-size: 11px; }
 
 .rule-head {
   display: flex;

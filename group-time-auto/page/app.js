@@ -5,6 +5,7 @@
 
 const $ = (id) => document.getElementById(id)
 const MARK = "group-time-auto"
+const BUILD = "v14"
 
 let groups = []
 let selected = ""
@@ -689,9 +690,15 @@ setInterval(() => {
   loadGroups("", true)
 }, 8000)
 
+// 从别的标签页切回来时也对一次
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) loadGroups("", true)
+})
+
 $("refresh").onclick = () => {
   groupRetries = 3
   loadGroups("列表已刷新")
 }
 
+$("build").textContent = BUILD
 window.magpie.ready.then(load)
