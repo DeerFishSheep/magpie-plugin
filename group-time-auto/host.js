@@ -40,6 +40,16 @@ function magpieBin() {
 const CONFIG_DIR = process.env.MAGPIE_CONFIG_DIR || path.join(os.homedir(), ".config", "magpie")
 const PLUGIN_ID = "group-time-auto"
 const BOOTED_AT = Date.now()
+// 出问题时能直接看这个文件：模块什么时候被加载、有没有报错
+const LOG_FILE = "/tmp/group-time-auto.log"
+function trace(...parts) {
+  try {
+    fs.appendFileSync(LOG_FILE, new Date().toISOString() + " " + parts.map((p) => (typeof p === "string" ? p : JSON.stringify(p))).join(" ") + "\n")
+  } catch {}
+}
+process.on("uncaughtException", (e) => trace("uncaught:", String(e && e.stack || e)))
+process.on("unhandledRejection", (e) => trace("unhandled:", String(e && e.stack || e)))
+trace("boot", process.platform, process.argv.slice(0, 3).join(" "))
 
 // 服务器上保存选项不会像 Mac 那样自动重启插件宿主：
 // 这里自己来——起一个脱离父进程的小脚本，1 秒后 off/on 本插件。

@@ -529,6 +529,16 @@ function refreshNow() {
   setStatus("现在按：" + (r ? r.name || "规则" : "默认顺序"))
 }
 
+// 组列表读不到时（后台还没写好），就按已保存的组凑一个，别让下拉空着
+function groupsFallback() {
+  const keys = Object.keys(savedByGroup)
+  if (!keys.length) return []
+  return keys.map((id) => {
+    const s = savedByGroup[id]
+    return { id, name: id, routing: "order", members: (s && s.defaultOrder) || [] }
+  })
+}
+
 function renderAll() {
   renderGroups()
   renderOrders()
@@ -559,6 +569,8 @@ async function load() {
   }
   selected = typeof opts.groupId === "string" ? opts.groupId : ""
   drafts = new Map()
+  // 后台还没写出组列表时，用已保存的组凑一个，页面不至于空着
+  if (!groups.length) groups = groupsFallback()
   // 页面重载时可能读到还没写完的旧选项：只剩一个组时按它来
   if (!selected && Object.keys(savedByGroup).length === 1) selected = Object.keys(savedByGroup)[0]
   if (selected && groups.some((g) => g.id === selected)) ensureDraft(selected)
@@ -651,7 +663,10 @@ function loadGroups(note, quiet) {
   s.src = "groups.js?v=" + Date.now()
   s.dataset.groups = "1"
   s.onload = () => {
-    groups = groupsFromScript()
+    const fresh = groupsFromScript()
+    // 读到的列表是空的就保留现有的，别把页面冲空
+    if (fresh.length) groups = fresh
+    else if (!groups.length) groups = groupsFallback()
     for (const [gid, d] of drafts) {
       const g = groups.find((x) => x.id === gid)
       if (g) {
