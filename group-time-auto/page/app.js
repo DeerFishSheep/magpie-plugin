@@ -103,6 +103,9 @@ function el(tag, cls, text) {
 
 function renderGroups() {
   const sel = $("group")
+  // 列表暂时读不到时保持原样，别把已选好的组冲成空
+  if (!groups.length && sel.options.length > 1) return
+  if (!groups.length && sel.options.length === 1 && sel.options[0].value === selected) return
   sel.innerHTML = ""
   if (!groups.length) {
     const o = document.createElement("option")
@@ -530,7 +533,16 @@ function renderAll() {
 
 async function load() {
   groups = groupsFromScript()
-  const opts = (await window.magpie.options.get()) || {}
+  // 宿主重启时 options.get 可能暂时失败：等它一下，别让页面停在半空
+  let opts = null
+  for (let i = 0; i < 6 && !opts; i++) {
+    try {
+      opts = await window.magpie.options.get()
+    } catch {
+      await new Promise((r) => setTimeout(r, 500))
+    }
+  }
+  opts = opts || {}
   savedByGroup = {}
   if (opts.byGroup && typeof opts.byGroup === "object") {
     for (const [k, v] of Object.entries(opts.byGroup)) savedByGroup[k] = cleanGroup(v)
@@ -553,13 +565,13 @@ async function load() {
   }
 }
 
-// 组列表为空或选中的组不在了：只剩一个组时自动选上
+// 选中的组不在了：退回列表里的第一个，绝不让下拉停在空选项
 function ensureSelected() {
   if (!groups.length) return false
   if (selected && groups.some((g) => g.id === selected)) return false
-  selected = groups.length === 1 ? groups[0].id : ""
-  if (selected) ensureDraft(selected)
-  return !!selected
+  selected = groups[0].id
+  ensureDraft(selected)
+  return true
 }
 
 // 选哪个组要记住；只写选择，不带各组的规则草稿
