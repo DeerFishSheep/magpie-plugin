@@ -2,19 +2,21 @@
 // prompts instead of one.
 //
 //   {"position": "append",
-//    "agents": [],
 //    "presets": [
 //      {"name": "A", "text": "…", "enabled": true},
 //      {"name": "B", "text": "…", "enabled": true, "match": ["B1"],
+//       "agents": ["claude"],
 //       "attach": {"names": ["A"], "position": "after"}}
 //    ]}
 //
 // Rules, in order:
 //   1. A preset with enabled === false is ignored completely.
-//   2. A preset with "match" is specific: it applies only to a model whose name
-//      contains one of its keywords.
-//   3. A preset without "match" is general: it applies to every model that no
-//      specific preset claims.
+//   2. A preset with "match" or "agents" is specific: it applies only when
+//      every binding it declares is satisfied — "match" by the model name
+//      containing one of its keywords, "agents" by the request's agent id
+//      containing one of its keywords. Both filled means both must hit.
+//   3. A preset with neither is general: it applies to every agent and model
+//      that no specific preset claims.
 //   4. A request that hits any specific preset gets only those; otherwise it
 //      gets every general one.
 //   5. A picked preset may carry other saved presets with it: "attach.names"
@@ -36,10 +38,10 @@ export function onRequest(body, ctx) {
   const o = ctx.options || {}
   const items = presets(o)
   if (!items.length) return
-  if (Array.isArray(o.agents) && o.agents.length && !o.agents.includes(ctx.agent)) return
 
   const model = String(body.model ?? ctx.model ?? "")
-  const parts = pick(items, model)
+  const agent = String(ctx.agent ?? "")
+  const parts = pick(items, model, agent)
   if (!parts.length) return
 
   const prompt = parts.join("\n\n")
@@ -67,6 +69,9 @@ function presets(o) {
       const name = typeof raw.name === "string" ? raw.name : ""
       const text = typeof raw.text === "string" ? raw.text : ""
       const match = Array.isArray(raw.match) ? raw.match.filter((m) => typeof m === "string" && m) : []
+      // Agent ids this preset belongs to, matched as substrings the same way
+      // model keywords are. Empty = every agent that no other preset claims.
+      const agents = Array.isArray(raw.agents) ? raw.agents.filter((s) => typeof s === "string" && s) : []
       // Providers this preset must stay away from, matched by model-id prefix
       // (`remote-magpie/cpa/ollama` -> `remote-magpie`). Used to stop the same
       // prompt being injected twice when a local gateway forwards to a remote
@@ -77,33 +82,36 @@ function presets(o) {
       const a = raw.attach && typeof raw.attach === "object" ? raw.attach : null
       const attach = a && Array.isArray(a.names) ? a.names.filter((n) => typeof n === "string" && n) : []
       const at = a && a.position === "before" ? "before" : "after"
-      out.push({ name, text, match, skipProviders, attach, at })
+      out.push({ name, text, match, agents, skipProviders, attach, at })
     }
     return out
   }
   if (typeof o.system_prompt === "string" && o.system_prompt) {
-    return [{ name: "", text: o.system_prompt, match: [], skipProviders: [], attach: [], at: "after" }]
+    return [{ name: "", text: o.system_prompt, match: [], agents: [], skipProviders: [], attach: [], at: "after" }]
   }
   return []
 }
 
-// The texts to inject, in order: whichever presets the model claims, each with
-// the presets it carries sitting before or after its own text.
-function pick(items, model) {
+// The texts to inject, in order: whichever presets the request claims, each
+// with the presets it carries sitting before or after its own text. A preset is
+// specific once it binds an agent, a model, or both; it then applies only when
+// every binding it declares is satisfied, and any specific preset that applies
+// makes the unbound ones stand down.
+function pick(items, model, agent) {
   const byName = new Map()
   for (const p of items) if (p.name) byName.set(p.name, p)
 
+  const hit = (keywords, value) => keywords.some((k) => value.includes(k.toLowerCase()))
   const specific = []
   const general = []
   for (const p of items) {
     if (!p.text) continue
     // Stay away from models served by an excluded provider.
     if (p.skipProviders.length && p.skipProviders.some((k) => model === k || model.startsWith(`${k}/`))) continue
-    if (p.match.length) {
-      if (p.match.some((k) => model.includes(k))) specific.push(p)
-    } else {
-      general.push(p)
-    }
+    if (p.agents.length && !hit(p.agents, agent.toLowerCase())) continue
+    if (p.match.length && !hit(p.match, model.toLowerCase())) continue
+    if (p.agents.length || p.match.length) specific.push(p)
+    else general.push(p)
   }
 
   const picked = specific.length ? specific : general

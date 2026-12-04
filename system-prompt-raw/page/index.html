@@ -56,6 +56,13 @@
         </div>
       </div>
       <div class="opt-row">
+        <label class="opt-key" for="agents">绑定 Agent</label>
+        <div class="opt-val">
+          <input id="agents" placeholder="留空 = 所有 agent；或填名字，逗号分隔" autocomplete="off" spellcheck="false">
+          <p class="opt-hint" id="agentsHint"></p>
+        </div>
+      </div>
+      <div class="opt-row">
         <span class="opt-key">跳过提供商</span>
         <div class="opt-val">
           <div class="skip-chips" id="skipList"></div>
@@ -95,12 +102,6 @@
           </div>
           <input type="hidden" id="position" value="append">
           <p class="opt-hint" id="posHint"></p>
-        </div>
-      </div>
-      <div class="opt-row">
-        <label class="opt-key" for="agents">仅这些 agent</label>
-        <div class="opt-val">
-          <input id="agents" placeholder="留空 = 全部，如 claude, codex" autocomplete="off" spellcheck="false">
         </div>
       </div>
     </section>

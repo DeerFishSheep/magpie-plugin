@@ -1,7 +1,7 @@
 {
   "name": "middleware-system-prompt-raw",
-  "version": "0.11.0",
-  "description": "New API system prompt as magpie middleware: several named prompts, each switchable, bindable to models by keyword, and able to carry other presets before or after itself, with a plain-text settings page",
+  "version": "0.12.0",
+  "description": "New API system prompt as magpie middleware: several named prompts, each switchable, bindable to models and agents by keyword, able to carry other presets, with a plain-text settings page",
   "type": "module",
   "files": [
     "system-prompt.middleware.js",
@@ -18,7 +18,9 @@
   "license": "MIT",
   "magpie": {
     "middleware": "./system-prompt.middleware.js",
-    "permissions": ["providers:list"],
+    "permissions": [
+      "providers:list"
+    ],
     "page": {
       "title": "System prompt",
       "titles": {

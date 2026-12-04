@@ -33,6 +33,7 @@ const posEl = $("position")
 const segEl = $("seg")
 const posHint = $("posHint")
 const agents = $("agents")
+const agentsHint = $("agentsHint")
 const statusEl = $("status")
 const countEl = $("count")
 const dirtyEl = $("dirty")
@@ -81,6 +82,11 @@ function refreshSwitch() {
 function refreshMatchHint() {
   const n = splitList(matchEl.value).length
   matchHint.textContent = n ? `只对名字含这 ${n} 个关键词的模型生效` : ""
+}
+
+function refreshAgentsHint() {
+  const n = splitList(agents.value).length
+  agentsHint.textContent = n ? `只对名字含这几项的 agent 生效，其它通用规则给它让开` : ""
 }
 
 // What the form holds right now, in the same shape `save` would write. Comparing
@@ -306,9 +312,11 @@ function renderRail() {
       b.className = "chip" + (on ? " on" : " off") + (p.name === selected ? " sel" : "")
       b.textContent = (on ? "" : "○ ") + p.name
       const bound = Array.isArray(p.match) && p.match.length
+      const agentBound = Array.isArray(p.agents) && p.agents.length
       b.title = [
         on ? "已启用" : "已停用",
-        bound ? "绑定：" + p.match.join(", ") : "所有模型",
+        bound ? "绑定模型：" + p.match.join(", ") : "所有模型",
+        agentBound ? "绑定 Agent：" + p.agents.join(", ") : "所有 agent",
         p.name === selected ? "正在编辑" : "点击编辑",
       ].join(" · ")
       b.addEventListener("click", () => activate(p.name))
@@ -330,6 +338,8 @@ function fillEditor(p) {
   ta.value = typeof p.text === "string" ? p.text : ""
   enabledEl.checked = p.enabled !== false
   matchEl.value = Array.isArray(p.match) ? p.match.join(", ") : ""
+  agents.value = Array.isArray(p.agents) ? p.agents.join(", ") : ""
+  refreshAgentsHint()
   skipPicked = new Set(Array.isArray(p.skipProviders) ? p.skipProviders : [])
   skipManual.value = ""
   renderSkip()
@@ -362,7 +372,8 @@ function clearEditor() {
   refreshSkipHint()
   attachNames = []
   attachPos = "after"
-  agents.value = Array.isArray(opts.agents) ? opts.agents.join(", ") : ""
+  agents.value = ""
+  refreshAgentsHint()
   paintSeg(opts.position)
   refreshSwitch()
   refreshMatchHint()
@@ -384,6 +395,18 @@ function paint(o) {
   if (!list.length && typeof opts.system_prompt === "string" && opts.system_prompt) {
     list = [{ name: opts.active || "默认", text: opts.system_prompt, enabled: true }]
     opts = { ...opts, presets: list }
+  }
+
+  // The whole-plugin agent gate of earlier versions becomes a binding on every
+  // preset that has none — same effect (only those agents get anything), now
+  // visible and editable per preset.
+  if (Array.isArray(opts.agents) && opts.agents.length) {
+    const gate = opts.agents.filter((s) => typeof s === "string" && s)
+    list = list.map((p) =>
+      Array.isArray(p.agents) && p.agents.length ? p : { ...p, agents: gate.slice() },
+    )
+    opts = { ...opts, presets: list }
+    delete opts.agents
   }
 
   if (list.length) fillEditor(list[0])
@@ -417,6 +440,8 @@ async function save({ silent = false, announce } = {}) {
   const entry = { name, text: ta.value, enabled: enabledEl.checked }
   const match = splitList(matchEl.value)
   if (match.length) entry.match = match
+  const ag = splitList(agents.value)
+  if (ag.length) entry.agents = ag
   addManualSkip()
   if (skipPicked.size) entry.skipProviders = [...skipPicked]
   if (attachNames.length) entry.attach = { names: attachNames.slice(), position: attachPos }
@@ -425,9 +450,8 @@ async function save({ silent = false, announce } = {}) {
   else list.push(entry)
 
   const pending = { ...opts, presets: list, position: posEl.value === "prepend" ? "prepend" : "append" }
-  const ag = splitList(agents.value)
-  if (ag.length) pending.agents = ag
-  else delete pending.agents
+  // The old whole-plugin agent gate: its value moved into each preset.
+  delete pending.agents
   // Fields of the single-prompt version: kept out of the way once presets exist.
   delete pending.system_prompt
   delete pending.active
