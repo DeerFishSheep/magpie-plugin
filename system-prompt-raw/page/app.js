@@ -334,6 +334,7 @@ function renderRail() {
 
 function fillEditor(p) {
   selected = p.name
+  rememberSelection(p.name)
   nameEl.value = p.name
   ta.value = typeof p.text === "string" ? p.text : ""
   enabledEl.checked = p.enabled !== false
@@ -386,10 +387,29 @@ function clearEditor() {
   renderRail()
 }
 
+// Which preset the page opens on: the one that was open when it was last used,
+// so a reload does not look like a lost save. Falls back to the first one.
+const LAST_KEY = "system-prompt-raw:selected"
+
+function rememberSelection(name) {
+  try {
+    localStorage.setItem(LAST_KEY, name)
+  } catch (e) {
+    /* storage can be blocked; the page still works without it */
+  }
+}
+
+function lastSelection() {
+  try {
+    return localStorage.getItem(LAST_KEY) || ""
+  } catch (e) {
+    return ""
+  }
+}
+
 function paint(o) {
   opts = o && typeof o === "object" ? o : {}
   let list = presets()
-
   // Older options (a single system_prompt, or one written by hand) become the
   // first preset so nothing is lost.
   if (!list.length && typeof opts.system_prompt === "string" && opts.system_prompt) {
@@ -409,8 +429,10 @@ function paint(o) {
     delete opts.agents
   }
 
-  if (list.length) fillEditor(list[0])
-  else clearEditor()
+  if (list.length) {
+    const want = lastSelection()
+    fillEditor(list.find((p) => p.name === want) || list[0])
+  } else clearEditor()
 }
 
 // Write the editor into options. silent = no status message (before switching).
