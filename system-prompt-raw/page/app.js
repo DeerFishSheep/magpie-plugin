@@ -348,7 +348,6 @@ function fillEditor(p) {
   const a = p.attach && typeof p.attach === "object" ? p.attach : null
   attachNames = a && Array.isArray(a.names) ? a.names.filter((n) => typeof n === "string" && n) : []
   attachPos = a && a.position === "before" ? "before" : "after"
-  agents.value = Array.isArray(opts.agents) ? opts.agents.join(", ") : ""
   paintSeg(opts.position)
   refreshSwitch()
   refreshMatchHint()
