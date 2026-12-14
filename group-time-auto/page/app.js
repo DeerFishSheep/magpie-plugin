@@ -5,7 +5,7 @@
 
 const $ = (id) => document.getElementById(id)
 const MARK = "group-time-auto"
-const BUILD = "v25"
+const BUILD = "v26"
 
 let groups = []
 let selected = ""
@@ -79,6 +79,19 @@ function fitOrder(order, members) {
   for (const id of order || []) if (have.has(id) && !out.includes(id)) out.push(id)
   for (const id of members) if (!out.includes(id)) out.push(id)
   return out
+}
+
+// 已保存的顺序先按「组里现在还有的成员」裁一遍，才是「未保存」的比对基准：
+// 在 magpie 里删掉的模型不该让每条规则一直挂着「未保存」
+function fittedSaved(gid) {
+  const s = savedByGroup[gid]
+  if (!s) return null
+  const g = groups.find((x) => x.id === gid)
+  if (!g || !g.members.length) return s
+  return {
+    defaultOrder: fitOrder(s.defaultOrder || [], g.members),
+    rules: (s.rules || []).map((r) => ({ ...r, order: fitOrder(r.order || [], g.members) })),
+  }
 }
 
 function chips(box, ids, empty) {
@@ -170,7 +183,7 @@ function renderOrders() {
     row.append(el("span", "onum", String(i + 1)), name, up, down)
     box.append(row)
   })
-  const s = savedGroup(selected)
+  const s = fittedSaved(selected)
   const dirty = s ? JSON.stringify(d.defaultOrder) !== JSON.stringify(s.defaultOrder || []) : false
   $("orderBadge").textContent = dirty ? "未保存" : ""
 }
@@ -183,11 +196,12 @@ function cool(ms) {
 }
 
 // 只把选项写回去；页面重载/宿主重算都靠配置变化触发
-async function writeOptions() {
+async function writeOptions(extra) {
   const body = {
     __id: MARK,
     groupId: selected,
     byGroup: Object.fromEntries(Object.entries(savedByGroup).map(([k, v]) => [k, cleanGroup(v)])),
+    ...(extra || {}),
   }
   const stored = await window.magpie.options.set(body)
   lastOptionsWrite = Date.now()
@@ -324,7 +338,7 @@ function timeText(r) {
 }
 
 function savedRuleJSON(rule) {
-  const g = savedGroup(selected)
+  const g = fittedSaved(selected)
   const r = g && g.rules.find((x) => x.id === rule.id)
   return r ? ruleJSON(r) : null
 }
@@ -781,9 +795,29 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) loadGroups("", true)
 })
 
-$("refresh").onclick = () => {
-  groupRetries = 3
-  loadGroups("列表已刷新")
+// 点刷新 = 让后台去读一次路由组现在真实的成员顺序。
+// 页面自己读不到路由组，唯一能把后台叫醒的通道是写一次插件选项；
+// 后台起来后重读 providers.json、重写 groups.js，这里再连读几次把它接住。
+$("refresh").onclick = async () => {
+  const btn = $("refresh")
+  btn.disabled = true
+  setStatus("正在读取当前顺序…", "busy")
+  try {
+    if (optsReady && selected) {
+      await cool(1100)
+      await writeOptions({ refreshAt: Date.now() })
+    }
+  } catch {
+    // 写不进去也照旧读一次，至少把现有的快照刷出来
+  }
+  groupRetries = 0
+  const stamps = [800, 1600, 2800, 4200]
+  stamps.forEach((ms, i) => {
+    setTimeout(() => {
+      loadGroups("列表已刷新")
+      if (i === stamps.length - 1) btn.disabled = false
+    }, ms)
+  })
 }
 
 $("build").textContent = BUILD

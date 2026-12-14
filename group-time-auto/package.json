@@ -1,6 +1,6 @@
 {
   "name": "magpie-group-time-auto",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "按时间段自动切换 Magpie 路由组的模型顺序：每个组可以配置多套顺序规则，到点自动替换成员顺序，没有规则生效时还原默认顺序。",
   "type": "module",
   "main": "host.js",
