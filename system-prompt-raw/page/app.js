@@ -61,7 +61,7 @@ let providerCount = -1 // how many the bridge returned, -1 = not asked yet
 let skipPicked = new Set() // providers this preset must stay away from
 let skipAgents = new Set()
 const historicalAgents = new Map()
-let agentHistoryNote = "正在读取 Magpie 请求历史…"
+let agentHistoryNote = "正在读取近 7 天的 Agent…"
 
 const countLines = (s) => (s ? s.split(/\r\n|\r|\n/).length : 0)
 const presets = () => (Array.isArray(opts.presets) ? opts.presets : [])
@@ -303,31 +303,32 @@ function addManualSkip() {
   markDirty()
 }
 
-// Magpie's sandbox only exposes history through the page bridge. Its usage
-// read caps the agents per span; split a truncated span until it fits.
+// The bridge reports usage by calendar day, not exact request times. Take its
+// idea of today and keep the first occurrence of each ID, newest day first.
 async function loadAgentHistory() {
-  const readSpan = async (params) => {
-    const span = await magpie.read("usage:day", params)
-    if (!Array.isArray(span?.agents)) throw new Error("Invalid Agent history")
-    for (const { id, name } of span.agents) {
-      if (typeof id === "string" && id) historicalAgents.set(id, name || id)
+  function add(day) {
+    if (!Array.isArray(day?.agents)) return false
+    const agents = day.agents.filter((a) => typeof a?.id === "string" && a.id)
+    agents.sort((a, b) => a.id.localeCompare(b.id))
+    for (const { id, name } of agents) {
+      if (!historicalAgents.has(id)) historicalAgents.set(id, name || id)
     }
-    if (!span.moreAgents) return true
-    const first = Date.parse(span.from)
-    const last = Date.parse(span.date)
-    if (!(first < last)) return false
-    const day = 86400000
-    const mid = first + Math.floor((last - first) / day / 2) * day
-    const date = (ms) => new Date(ms).toISOString().slice(0, 10)
-    const left = await readSpan({ from: span.from, date: date(mid) })
-    const right = await readSpan({ from: date(mid + day), date: span.date })
-    return left && right
+    return !day.moreAgents
   }
 
   try {
-    const complete = await readSpan({ from: "all" })
-    agentHistoryNote = !complete ? "历史列表不完整，未列出的 Agent 可手填。"
-      : historicalAgents.size ? "" : "请求历史没有记录到 Agent，可以手填。"
+    const today = await magpie.read("usage:day")
+    const midnight = Date.parse(today.date)
+    let complete = add(today)
+    const days = await Promise.allSettled(Array.from({ length: 6 }, (_, i) => {
+      const date = new Date(midnight - (i + 1) * 86400000).toISOString().slice(0, 10)
+      return magpie.read("usage:day", { date })
+    }))
+    for (const day of days) {
+      if (day.status !== "fulfilled" || !add(day.value)) complete = false
+    }
+    agentHistoryNote = !complete ? "只读到部分历史，未列出的 Agent 可手填。"
+      : historicalAgents.size ? "" : "近 7 天没有记录到 Agent，可以手填。"
   } catch (e) {
     agentHistoryNote = historicalAgents.size ? "只读到部分历史，未列出的 Agent 可手填。"
       : "读不到请求历史，可以手填 Agent ID。"
@@ -337,7 +338,7 @@ async function loadAgentHistory() {
 
 function renderSkipAgents() {
   skipAgentHint.textContent = agentHistoryNote
-  const ids = [...new Set([...historicalAgents.keys(), ...skipAgents])].sort((a, b) => a.localeCompare(b))
+  const ids = [...new Set([...historicalAgents.keys(), ...skipAgents])]
   skipAgentList.textContent = ""
   for (const id of ids) {
     const button = document.createElement("button")
