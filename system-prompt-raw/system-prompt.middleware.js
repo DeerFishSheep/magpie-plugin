@@ -79,15 +79,16 @@ function presets(o) {
       const skipProviders = Array.isArray(raw.skipProviders)
         ? raw.skipProviders.filter((s) => typeof s === "string" && s)
         : []
+      const skipAgents = Array.isArray(raw.skipAgents) ? raw.skipAgents.filter((s) => typeof s === "string" && s) : []
       const a = raw.attach && typeof raw.attach === "object" ? raw.attach : null
       const attach = a && Array.isArray(a.names) ? a.names.filter((n) => typeof n === "string" && n) : []
       const at = a && a.position === "before" ? "before" : "after"
-      out.push({ name, text, match, agents, skipProviders, attach, at })
+      out.push({ name, text, match, agents, skipProviders, skipAgents, attach, at })
     }
     return out
   }
   if (typeof o.system_prompt === "string" && o.system_prompt) {
-    return [{ name: "", text: o.system_prompt, match: [], agents: [], skipProviders: [], attach: [], at: "after" }]
+    return [{ name: "", text: o.system_prompt, match: [], agents: [], skipProviders: [], skipAgents: [], attach: [], at: "after" }]
   }
   return []
 }
@@ -105,7 +106,7 @@ function pick(items, model, agent) {
   const specific = []
   const general = []
   for (const p of items) {
-    if (!p.text) continue
+    if (!p.text || p.skipAgents.includes(agent)) continue
     // Stay away from models served by an excluded provider.
     if (p.skipProviders.length && p.skipProviders.some((k) => model === k || model.startsWith(`${k}/`))) continue
     if (p.agents.length && !hit(p.agents, agent.toLowerCase())) continue
@@ -118,7 +119,7 @@ function pick(items, model, agent) {
   const seen = new Set()
   const out = []
   const add = (p) => {
-    if (!p || !p.text || seen.has(p)) return
+    if (!p || !p.text || p.skipAgents.includes(agent) || seen.has(p)) return
     seen.add(p)
     out.push(p.text)
   }

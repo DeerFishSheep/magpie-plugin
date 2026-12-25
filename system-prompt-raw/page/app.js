@@ -41,6 +41,9 @@ const railEl = $("rail")
 const skipList = $("skipList")
 const skipManual = $("skipManual")
 const skipHint = $("skipHint")
+const skipAgentList = $("skipAgentList")
+const skipAgentManual = $("skipAgentManual")
+const skipAgentHint = $("skipAgentHint")
 const delEl = $("del")
 
 const HINTS = {
@@ -56,6 +59,9 @@ let attachPos = "after" // where they sit relative to this preset's own text
 let providerSlugs = [] // providers magpie knows about, read once at boot
 let providerCount = -1 // how many the bridge returned, -1 = not asked yet
 let skipPicked = new Set() // providers this preset must stay away from
+let skipAgents = new Set()
+const historicalAgents = new Map()
+let agentHistoryNote = "正在读取 Magpie 请求历史…"
 
 const countLines = (s) => (s ? s.split(/\r\n|\r|\n/).length : 0)
 const presets = () => (Array.isArray(opts.presets) ? opts.presets : [])
@@ -101,6 +107,7 @@ function editorSnapshot() {
     enabled: enabledEl.checked,
     match: splitList(matchEl.value),
     skip,
+    skipAgents: [...new Set([...skipAgents, ...splitList(skipAgentManual.value)])].sort(),
     attach: attachNames.length ? { names: attachNames.slice(), position: attachPos } : null,
     position: posEl.value === "prepend" ? "prepend" : "append",
     agents: splitList(agents.value),
@@ -296,6 +303,72 @@ function addManualSkip() {
   markDirty()
 }
 
+// Magpie's sandbox only exposes history through the page bridge. Its usage
+// read caps the agents per span; split a truncated span until it fits.
+async function loadAgentHistory() {
+  const readSpan = async (params) => {
+    const span = await magpie.read("usage:day", params)
+    if (!Array.isArray(span?.agents)) throw new Error("Invalid Agent history")
+    for (const { id, name } of span.agents) {
+      if (typeof id === "string" && id) historicalAgents.set(id, name || id)
+    }
+    if (!span.moreAgents) return true
+    const first = Date.parse(span.from)
+    const last = Date.parse(span.date)
+    if (!(first < last)) return false
+    const day = 86400000
+    const mid = first + Math.floor((last - first) / day / 2) * day
+    const date = (ms) => new Date(ms).toISOString().slice(0, 10)
+    const left = await readSpan({ from: span.from, date: date(mid) })
+    const right = await readSpan({ from: date(mid + day), date: span.date })
+    return left && right
+  }
+
+  try {
+    const complete = await readSpan({ from: "all" })
+    agentHistoryNote = !complete ? "历史列表不完整，未列出的 Agent 可手填。"
+      : historicalAgents.size ? "" : "请求历史没有记录到 Agent，可以手填。"
+  } catch (e) {
+    agentHistoryNote = historicalAgents.size ? "只读到部分历史，未列出的 Agent 可手填。"
+      : "读不到请求历史，可以手填 Agent ID。"
+  }
+  renderSkipAgents()
+}
+
+function renderSkipAgents() {
+  skipAgentHint.textContent = agentHistoryNote
+  const ids = [...new Set([...historicalAgents.keys(), ...skipAgents])].sort((a, b) => a.localeCompare(b))
+  skipAgentList.textContent = ""
+  for (const id of ids) {
+    const button = document.createElement("button")
+    button.type = "button"
+    button.className = "skip-chip"
+    button.textContent = historicalAgents.get(id) || id
+    button.title = id
+    const paint = () => {
+      button.classList.toggle("on", skipAgents.has(id))
+      button.setAttribute("aria-pressed", String(skipAgents.has(id)))
+    }
+    paint()
+    button.addEventListener("click", () => {
+      if (skipAgents.has(id)) skipAgents.delete(id)
+      else skipAgents.add(id)
+      paint()
+      markDirty()
+    })
+    skipAgentList.appendChild(button)
+  }
+}
+
+function addManualSkipAgents() {
+  const ids = splitList(skipAgentManual.value)
+  if (!ids.length) return
+  for (const id of ids) skipAgents.add(id)
+  skipAgentManual.value = ""
+  renderSkipAgents()
+  markDirty()
+}
+
 function renderRail() {
   railEl.textContent = ""
   const list = presets()
@@ -341,6 +414,9 @@ function fillEditor(p) {
   matchEl.value = Array.isArray(p.match) ? p.match.join(", ") : ""
   agents.value = Array.isArray(p.agents) ? p.agents.join(", ") : ""
   refreshAgentsHint()
+  skipAgents = new Set(Array.isArray(p.skipAgents) ? p.skipAgents : [])
+  skipAgentManual.value = ""
+  renderSkipAgents()
   skipPicked = new Set(Array.isArray(p.skipProviders) ? p.skipProviders : [])
   skipManual.value = ""
   renderSkip()
@@ -366,6 +442,9 @@ function clearEditor() {
   ta.value = ""
   enabledEl.checked = true
   matchEl.value = ""
+  skipAgents = new Set()
+  skipAgentManual.value = ""
+  renderSkipAgents()
   skipPicked = new Set()
   skipManual.value = ""
   renderSkip()
@@ -463,6 +542,8 @@ async function save({ silent = false, announce } = {}) {
   if (match.length) entry.match = match
   const ag = splitList(agents.value)
   if (ag.length) entry.agents = ag
+  addManualSkipAgents()
+  if (skipAgents.size) entry.skipAgents = [...skipAgents]
   addManualSkip()
   if (skipPicked.size) entry.skipProviders = [...skipPicked]
   if (attachNames.length) entry.attach = { names: attachNames.slice(), position: attachPos }
@@ -658,6 +739,13 @@ async function main() {
     }
   })
   skipManual.addEventListener("blur", addManualSkip)
+  skipAgentManual.addEventListener("input", markDirty)
+  skipAgentManual.addEventListener("blur", addManualSkipAgents)
+  skipAgentManual.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return
+    e.preventDefault()
+    addManualSkipAgents()
+  })
   agents.addEventListener("input", markDirty)
   enabledEl.addEventListener("change", toggleEnabled)
 
@@ -686,6 +774,8 @@ async function main() {
       save()
     }
   })
+
+  void loadAgentHistory()
 }
 
 main()
